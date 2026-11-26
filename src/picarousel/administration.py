@@ -1,0 +1,252 @@
+import hashlib
+import json
+import secrets
+import socket
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Lock
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, SecretStr, StringConstraints, field_validator
+
+from picarousel.catalog import Catalog
+from picarousel.config import HOTSPOT_ADDRESS, Settings
+from picarousel.errors import DomainError
+from picarousel.models import InputModel
+
+
+class KeyName(InputModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class KeyInfo(KeyName):
+    id: int
+    created_at: datetime
+
+
+class CreatedKey(KeyInfo):
+    key: str
+
+
+class HostnameInput(InputModel):
+    hostname: Annotated[str, StringConstraints(
+        min_length=1, max_length=63, pattern=r"^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$"
+    )]
+
+
+class HotspotInput(InputModel):
+    ssid: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+    password: SecretStr | None = None
+
+    @field_validator("ssid")
+    @classmethod
+    def validate_ssid(cls, value: str) -> str:
+        if len(value.encode()) > 32 or not value.isprintable():
+            raise ValueError("Le nom Wi-Fi doit contenir au plus 32 octets imprimables.")
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            secret = value.get_secret_value()
+            if not (8 <= len(secret) <= 63 and secret.isascii() and secret.isprintable()):
+                raise ValueError("Le mot de passe Wi-Fi doit contenir entre 8 et 63 caractères ASCII imprimables.")
+        return value
+
+
+class HotspotConfirmation(InputModel):
+    trial_id: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{16}$")]
+
+
+class HotspotStatus(BaseModel):
+    profile: str = "PiCarousel-hotspot"
+    ssid: str | None = None
+    address: str = HOTSPOT_ADDRESS
+    interface: str | None = None
+    active: bool = False
+    manageable: bool = False
+    phase: Literal["queued", "trial", "rolled_back"] | None = None
+    pending_ssid: str | None = None
+    trial_id: str | None = None
+    deadline: int | None = None
+
+
+class SystemStatus(BaseModel):
+    hostname: str
+    temperature_c: float | None
+    cpu_percent: float | None
+    memory_percent: float | None
+    uptime_seconds: int | None
+    manageable: bool
+    max_file_bytes: int
+    max_batch_bytes: int
+
+
+def key_digest(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest()
+
+
+class APIKeys:
+    def __init__(self, catalog: Catalog) -> None:
+        self.catalog = catalog
+
+    def accepts(self, key: str | None) -> bool:
+        if key is None or not key.startswith("pc_") or len(key) != 46:
+            return False
+        with self.catalog.read() as connection:
+            return connection.execute(
+                "SELECT 1 FROM api_keys WHERE digest = ?", (key_digest(key),)
+            ).fetchone() is not None
+
+    def list(self) -> list[KeyInfo]:
+        with self.catalog.read() as connection:
+            return [KeyInfo(**dict(row)) for row in connection.execute(
+                "SELECT id, name, created_at FROM api_keys ORDER BY id"
+            )]
+
+    def create(self, name: str) -> CreatedKey:
+        key = "pc_" + secrets.token_urlsafe(32)
+        with self.catalog.write() as connection:
+            row = connection.execute(
+                "INSERT INTO api_keys (name, digest, created_at) VALUES (?, ?, ?) RETURNING id, name, created_at",
+                (name, key_digest(key), datetime.now(UTC).isoformat()),
+            ).fetchone()
+        return CreatedKey(**dict(row), key=key)
+
+    def revoke(self, key_id: int) -> str:
+        with self.catalog.write() as connection:
+            row = connection.execute("DELETE FROM api_keys WHERE id = ? RETURNING digest", (key_id,)).fetchone()
+            if row is None:
+                raise DomainError(404, "Clé API introuvable.")
+            return row["digest"]
+
+
+def read_text(path: str) -> str:
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return ""
+
+
+def memory_percent() -> float | None:
+    values = {}
+    for line in read_text("/proc/meminfo").splitlines():
+        name, _, value = line.partition(":")
+        if name in ("MemTotal", "MemAvailable"):
+            fields = value.split()
+            if fields and fields[0].isdigit():
+                values[name] = int(fields[0])
+    total = values.get("MemTotal", 0)
+    if total and "MemAvailable" in values:
+        return round(100 * (1 - values["MemAvailable"] / total), 1)
+    return None
+
+
+class LocalSystem:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.cpu_sample: tuple[int, int] | None = None
+        self.lock = Lock()
+
+    def cpu_percent(self) -> float | None:
+        with self.lock:
+            first = read_text("/proc/stat").splitlines()
+            fields = first[0].split() if first else []
+            if len(fields) < 6 or fields[0] != "cpu" or not all(field.isdigit() for field in fields[1:9]):
+                return None
+            ticks = [int(field) for field in fields[1:9]]
+            total = sum(ticks)
+            idle = ticks[3] + ticks[4]
+            previous = self.cpu_sample
+            self.cpu_sample = (total, idle)
+            if previous is not None and total > previous[0]:
+                return round(100 * max(0, 1 - (idle - previous[1]) / (total - previous[0])), 1)
+            return None
+
+    def status(self) -> SystemStatus:
+        thermal = read_text("/sys/class/thermal/thermal_zone0/temp")
+        uptime = read_text("/proc/uptime").split()
+        try:
+            uptime_seconds = int(float(uptime[0])) if uptime else None
+        except (ValueError, OverflowError):
+            uptime_seconds = None
+        return SystemStatus(
+            hostname=read_text("/etc/hostname") or socket.gethostname(),
+            temperature_c=int(thermal) / 1000 if thermal.lstrip("-").isdigit() else None,
+            cpu_percent=self.cpu_percent(), memory_percent=memory_percent(), uptime_seconds=uptime_seconds,
+            manageable=self.settings.manage_system, max_file_bytes=self.settings.max_file_bytes,
+            max_batch_bytes=self.settings.max_batch_bytes,
+        )
+
+    @staticmethod
+    def run(*command: str) -> str:
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise DomainError(503, f"{command[0]} indisponible ou opération refusée par le système.") from error
+        return result.stdout.strip()
+
+    def ensure_management(self) -> None:
+        if not self.settings.manage_system:
+            raise DomainError(503, "La gestion du système doit être activée sur le Raspberry Pi.")
+
+    def rename(self, hostname: str) -> HostnameInput:
+        self.ensure_management()
+        self.run("hostnamectl", "--static", "set-hostname", hostname.lower())
+        return HostnameInput(hostname=hostname.lower())
+
+    @staticmethod
+    def hotspot_exchange(operation: str, **fields) -> dict:
+        request = json.dumps({"operation": operation, **fields}).encode() + b"\n"
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(8)
+                client.connect("/run/picarousel-hotspot.sock")
+                client.sendall(request)
+                with client.makefile("rb") as stream:
+                    response = json.loads(stream.readline(8192))
+        except (OSError, ValueError) as error:
+            raise DomainError(503, "Le service local du point d’accès est indisponible.") from error
+        if response.get("error"):
+            raise DomainError(409, response["error"])
+        return response["result"]
+
+    def hotspot(self) -> HotspotStatus:
+        try:
+            return HotspotStatus(**self.hotspot_exchange("status"))
+        except DomainError as error:
+            if error.status == 503:
+                return HotspotStatus()
+            raise
+
+    def configure_hotspot(self, options: HotspotInput) -> HotspotStatus:
+        password = options.password.get_secret_value() if options.password is not None else None
+        return HotspotStatus(**self.hotspot_exchange("configure", ssid=options.ssid, password=password))
+
+    def confirm_hotspot(self, trial_id: str) -> HotspotStatus:
+        return HotspotStatus(**self.hotspot_exchange("confirm", trial_id=trial_id))
+
+    def hotspot_qr(self, kind: str) -> bytes:
+        if kind == "admin":
+            payload = f"http://{HOTSPOT_ADDRESS}/"
+        else:
+            result = self.hotspot_exchange("credentials")
+            if not result.get("password") or not result.get("ssid"):
+                raise DomainError(404, "Le point d’accès doit d’abord être installé.")
+            payload = wifi_payload(result["ssid"], result["password"])
+        try:
+            return subprocess.run(
+                ["qrencode", "-t", "PNG", "-m", "4", "-s", "6", "-o", "-"],
+                input=payload.encode(), capture_output=True, timeout=5, check=True,
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as error:
+            raise DomainError(503, "Installez qrencode sur le Raspberry Pi pour générer les QR codes.") from error
+
+
+def wifi_payload(ssid: str, password: str) -> str:
+    def escape(value: str) -> str:
+        return "".join(("\\" if char in '\\;,:"' else "") + char for char in value)
+
+    return f"WIFI:T:WPA;S:{escape(ssid)};P:{escape(password)};;"

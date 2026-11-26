@@ -1,0 +1,14 @@
+[Unit]
+Description=Canal local de gestion du hotspot PiCarousel
+
+[Socket]
+ListenStream=/run/picarousel-hotspot.sock
+SocketUser=root
+SocketGroup=picarousel
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

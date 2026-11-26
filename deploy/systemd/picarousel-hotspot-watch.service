@@ -1,0 +1,16 @@
+[Unit]
+Description=Rétablissement du hotspot PiCarousel
+After=NetworkManager.service picarousel-hotspot-recover.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/picarousel-hotspot ensure
+TimeoutStartSec=45s
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/NetworkManager/system-connections
+StateDirectory=picarousel-hotspot
+StateDirectoryMode=0700

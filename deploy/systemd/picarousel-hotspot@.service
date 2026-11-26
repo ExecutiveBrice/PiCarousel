@@ -1,0 +1,19 @@
+[Unit]
+Description=Opération locale sur le hotspot PiCarousel
+After=NetworkManager.service picarousel-hotspot-recover.service
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/picarousel-hotspot serve
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=40s
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/NetworkManager/system-connections
+StateDirectory=picarousel-hotspot
+StateDirectoryMode=0700
+RestrictAddressFamilies=AF_UNIX AF_NETLINK

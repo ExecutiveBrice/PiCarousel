@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "picarousel"
+dynamic = ["version"]
+description = "Affichage dynamique autonome pour Raspberry Pi"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anyio>=4.1,<5",
+    "fastapi>=0.165,<0.166",
+    "pydantic>=2.12,<3",
+    "uvicorn>=0.54,<0.55",
+    "Pillow>=12.3,<14",
+    "python-multipart>=0.0.32,<0.1",
+    "websockets>=16,<17",
+]
+
+[project.optional-dependencies]
+test = ["httpx2>=2.16.2,<3", "pytest>=9.0.3,<10"]
+browser = ["playwright>=1.65,<2"]
+
+[tool.setuptools.package-data]
+picarousel = ["web/*.html", "web/assets/*.css", "web/assets/*.js", "web/assets/*.svg", "web/assets/swagger/*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "picarousel.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

@@ -1,0 +1,5 @@
+polkit.addRule(function(action, subject) {
+    if (subject.user === "picarousel" && action.id === "org.freedesktop.hostname1.set-static-hostname") {
+        return polkit.Result.YES;
+    }
+});

@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+    <title>Administration · PiCarousel</title>
+    <link rel="stylesheet" href="/assets/admin.css">
+    <script src="/assets/admin.js" defer></script>
+</head>
+<body class="admin">
+    <header class="topbar">
+        <a class="brand" href="/" aria-label="PiCarousel"><span class="brand-mark" aria-hidden="true"></span>PiCarousel</a>
+        <div class="top-actions">
+            <label class="sr-only" for="theme">Thème</label>
+            <select id="theme"><option value="auto">Système</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
+            <button type="button" class="secondary" id="logout" hidden>Déconnexion</button>
+        </div>
+    </header>
+
+    <main>
+        <section id="login" class="login-panel panel" aria-labelledby="login-title">
+            <h1 id="login-title">Administration PiCarousel</h1>
+            <p>Connectez-vous avec la clé API de votre Raspberry Pi.</p>
+            <form id="login-form">
+                <label for="login-key">Clé API</label>
+                <input id="login-key" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button>Se connecter</button>
+            </form>
+            <p id="login-status" class="feedback" role="status"></p>
+        </section>
+
+        <div id="workspace" class="workspace" hidden>
+            <nav class="tabs" aria-label="Administration">
+                <button data-tab="dashboard" aria-current="page">Tableau de bord</button>
+                <button data-tab="library">Médiathèque</button>
+                <button data-tab="playlists">Playlists</button>
+                <button data-tab="remote">Télécommande</button>
+                <button data-tab="settings">Paramètres</button>
+            </nav>
+            <div class="content">
+                <p id="feedback" class="feedback" role="status"></p>
+                <section id="dashboard" class="tab-panel" aria-labelledby="dashboard-title">
+                    <div class="section-head"><h1 id="dashboard-title">Tableau de bord</h1><a class="button secondary" href="/player" target="_blank" rel="noopener">Ouvrir le lecteur</a></div>
+                    <div class="dashboard-grid">
+                        <article class="panel on-air">
+                            <div class="preview"><img id="current-preview" alt="" hidden><span id="preview-placeholder">Aucun aperçu</span></div>
+                            <div class="panel-body">
+                                <p id="player-state" class="status-chip">Connexion…</p>
+                                <h2 id="current-media">Aucun média</h2>
+                                <p class="muted" id="active-playlist"></p>
+                                <button type="button" class="secondary" data-go="remote">Ouvrir la télécommande</button>
+                            </div>
+                        </article>
+                        <div class="metrics" aria-label="Indicateurs">
+                            <article class="panel metric"><h2>Médias actifs</h2><strong id="active-count">—</strong></article>
+                            <article class="panel metric"><h2>Durée du cycle</h2><strong id="cycle">—</strong></article>
+                            <article class="panel metric"><h2>Espace disponible</h2><strong id="disk-free">—</strong></article>
+                            <article class="panel metric"><h2>Température</h2><strong id="temperature">—</strong></article>
+                            <article class="panel metric"><h2>CPU</h2><strong id="cpu">—</strong></article>
+                            <article class="panel metric"><h2>Mémoire</h2><strong id="memory">—</strong></article>
+                            <article class="panel metric"><h2>Temps de fonctionnement</h2><strong id="uptime">—</strong></article>
+                        </div>
+                    </div>
+                </section>
+                <section id="library" class="tab-panel" hidden aria-labelledby="library-title">
+                    <div class="section-head"><h1 id="library-title">Médiathèque</h1><label for="upload-files" class="button"><span>Importer des médias</span><input id="upload-files" class="sr-only" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4"></label></div>
+                    <div id="drop-zone" class="drop-zone">Déposez des images ou des vidéos ici.</div>
+                    <div id="upload-report" hidden><label for="upload-progress" id="upload-status">Import en cours</label><progress id="upload-progress" max="100" value="0"></progress></div>
+                    <div class="filters">
+                        <label>Rechercher<input id="search" type="search" placeholder="Nom du média"></label>
+                        <label>Type<select id="filter"><option value="">Tous</option><option value="image">Images</option><option value="video">Vidéos</option></select></label>
+                    </div>
+                    <div class="library-grid" id="media-items"></div>
+                </section>
+                <section id="playlists" class="tab-panel" hidden aria-labelledby="playlists-title">
+                    <div class="section-head"><h1 id="playlists-title">Playlists</h1><button type="button" id="new-playlist">Nouvelle playlist</button></div>
+                    <div class="playlist-grid" id="playlist-items"></div>
+                    <form id="playlist-editor" class="panel form-panel" hidden>
+                        <h2 id="editor-title">Modifier la playlist</h2>
+                        <div class="form-grid">
+                            <label>Nom<input name="name" required maxlength="120"></label>
+                            <label>Lecture<select name="mode"><option value="sequential">Séquentielle</option><option value="shuffle">Aléatoire</option></select></label>
+                            <label>Transition<select name="transition"><option value="">Par défaut</option><option value="cut">Aucune</option><option value="fade">Fondu</option><option value="slide">Glissement</option></select></label>
+                            <label>Ajustement<select name="fit"><option value="">Par défaut</option><option value="contain">Contenir</option><option value="cover">Couvrir</option><option value="stretch">Étirer</option></select></label>
+                            <label>Fond<input type="color" name="background" value="#000000"></label>
+                            <label class="check"><input type="checkbox" name="audio">Son vidéo</label>
+                        </div>
+                        <h3>Médias et horaires</h3>
+                        <div class="add-row"><label>Média à ajouter<select id="entry-choice"></select></label><button type="button" class="secondary" id="add-entry">Ajouter</button></div>
+                        <ol id="editor-items" class="editor-list"></ol>
+                        <div class="actions"><button>Enregistrer</button><button type="button" class="secondary" id="cancel-editor">Annuler</button></div>
+                    </form>
+                </section>
+                <section id="remote" class="tab-panel" hidden aria-labelledby="remote-title">
+                    <div class="section-head"><h1 id="remote-title">Télécommande</h1></div>
+                    <div class="control-grid">
+                        <article class="panel form-panel">
+                            <h2 id="remote-media">Aucun média</h2>
+                            <p id="remote-state" class="muted"></p>
+                            <div class="actions">
+                                <button type="button" data-command="play">Lecture</button>
+                                <button type="button" class="secondary" data-command="pause">Pause</button>
+                                <button type="button" class="secondary" data-command="resume">Reprendre</button>
+                                <button type="button" class="secondary" data-command="previous">Précédent</button>
+                                <button type="button" class="secondary" data-command="next">Suivant</button>
+                            </div>
+                            <form id="volume-form" class="control-form">
+                                <label for="volume">Volume <output id="volume-value" for="volume"></output></label>
+                                <input id="volume" type="range" min="0" max="100" value="100">
+                                <button type="submit" class="secondary">Régler le volume</button>
+                            </form>
+                            <div class="actions">
+                                <button type="button" class="secondary" data-blackout="60">Écran noir · 1 min</button>
+                                <button type="button" class="secondary" data-blackout="0">Rétablir l’image</button>
+                            </div>
+                        </article>
+                        <form id="priority-form" class="panel form-panel">
+                            <h2>Diffusion immédiate</h2>
+                            <label for="priority-media">Média</label>
+                            <select id="priority-media" required></select>
+                            <label for="priority-duration">Durée en secondes</label>
+                            <input id="priority-duration" type="number" step="any" min="0.001" max="86400" placeholder="Durée par défaut">
+                            <div class="actions"><button>Diffuser</button><button type="button" class="secondary" data-command="finish-priority">Revenir au carrousel</button></div>
+                        </form>
+                    </div>
+                </section>
+                <section id="settings" class="tab-panel" hidden aria-labelledby="settings-title">
+                    <div class="section-head"><h1 id="settings-title">Paramètres</h1></div>
+                    <div class="control-grid">
+                        <form id="display-form" class="panel form-panel">
+                            <h2>Affichage</h2>
+                            <label>Orientation<select name="orientation"><option value="auto">Automatique</option><option value="landscape">Paysage</option><option value="portrait">Portrait</option></select></label>
+                            <label>Durée par défaut des images (s)<input name="duration_seconds" type="number" step="any" min="0.001" max="86400" required></label>
+                            <label>Transition des nouvelles playlists<select name="transition"><option value="cut">Aucune</option><option value="fade">Fondu</option><option value="slide">Glissement</option></select></label>
+                            <label>Ajustement des nouvelles playlists<select name="fit"><option value="contain">Contenir</option><option value="cover">Couvrir</option><option value="stretch">Étirer</option></select></label>
+                            <button>Enregistrer l’affichage</button>
+                        </form>
+                        <div class="panel form-panel">
+                            <form id="hostname-form">
+                                <h2>Nom du Raspberry Pi</h2>
+                                <label for="hostname">Nom système</label><input id="hostname" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9\-]{0,62}">
+                                <button>Renommer</button>
+                            </form>
+                            <form id="hotspot-form">
+                                <h2>Point d’accès Wi-Fi</h2>
+                                <p id="hotspot-info" class="muted"></p>
+                                <label for="ssid">Nom du réseau (SSID)</label><input id="ssid" required maxlength="32">
+                                <label for="wifi-password">Nouveau mot de passe Wi-Fi</label><input id="wifi-password" type="password" minlength="8" maxlength="63" autocomplete="new-password" placeholder="Conserver le mot de passe actuel">
+                                <button id="hotspot-save">Essayer le nouveau réseau</button>
+                            </form>
+                            <div class="actions">
+                                <button type="button" class="secondary" id="hotspot-confirm" hidden>Confirmer le réseau</button>
+                                <button type="button" class="secondary" id="wifi-qr">QR connexion Wi-Fi</button>
+                                <button type="button" class="secondary" id="admin-qr">QR administration</button>
+                            </div>
+                            <figure id="hotspot-qr-panel" class="hotspot-qr" hidden>
+                                <img id="hotspot-qr-image" width="232" height="232" alt="">
+                                <figcaption id="hotspot-qr-caption"></figcaption>
+                                <button type="button" class="secondary" id="hide-hotspot-qr">Masquer le QR code</button>
+                            </figure>
+                        </div>
+                        <form id="clock-form" class="panel form-panel">
+                            <h2>Date et heure du Pi</h2>
+                            <p id="clock-info" class="muted"></p>
+                            <label for="system-clock">Date et heure locales</label>
+                            <input id="system-clock" type="datetime-local" step="1" required>
+                            <button>Régler l’heure manuellement</button>
+                        </form>
+                        <form id="keys-form" class="panel form-panel">
+                            <h2>Clés API</h2>
+                            <ul id="key-items" class="key-list"></ul>
+                            <label for="key-name">Nom de l’intégration</label><input id="key-name" required maxlength="80">
+                            <button>Créer une clé</button>
+                            <div id="key-result" hidden>
+                                <label for="new-key">Nouvelle clé. Copiez-la maintenant.</label>
+                                <input id="new-key" readonly>
+                                <button id="hide-key" type="button" class="secondary">Masquer la clé</button>
+                            </div>
+                        </form>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

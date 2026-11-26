@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+    <title>API locale · PiCarousel</title>
+    <link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+    <main class="page">
+        <header>
+            <h1>API locale PiCarousel</h1>
+            <nav aria-label="Navigation principale">
+                <a href="/">Catalogue</a>
+                <a href="/swagger">Swagger UI</a>
+                <a href="/openapi.json">Schéma OpenAPI</a>
+            </nav>
+        </header>
+        <p>Les routes ci-dessous commencent par <code>/api/v1</code>. Depuis le hotspot, utilisez l’adresse <code>http://192.168.4.1</code>.</p>
+        <section>
+            <h2>Authentification</h2>
+            <p>Envoyez la clé configurée sur le Pi dans l’en-tête <code>X-API-Key</code> pour la médiathèque, la gestion des playlists, les commandes, l’état du lecteur et le WebSocket externe. Pour REST, une clé absente ou invalide reçoit <code>401</code>. Une installation sans clé configurée renvoie <code>503</code> pour les opérations d’administration.</p>
+        </section>
+        <section>
+            <h2>Lecture publique</h2>
+            <ul>
+                <li><code>GET /health</code> vérifie l’accès SQLite.</li>
+                <li><code>GET /playlist</code> liste les entrées actuellement diffusables.</li>
+                <li><code>GET /media/{media_id}</code> récupère un original. <code>GET /media/{media_id}/thumbnail</code> récupère sa miniature JPEG lorsqu’elle existe. Ces deux routes acceptent les plages HTTP.</li>
+            </ul>
+        </section>
+        <section>
+            <h2>Médiathèque</h2>
+            <ul>
+                <li><code>GET /media?limit=100&amp;offset=0</code> liste le catalogue et retourne les URLs, le type détecté, le SHA-256 et la taille.</li>
+                <li><code>POST /media</code> accepte jusqu’à huit champs <code>files</code> dans un formulaire <code>multipart/form-data</code>. Le lot est indivisible.</li>
+                <li><code>DELETE /media/{media_id}</code> supprime un média individuel inutilisé. <code>DELETE /media/unused</code> supprime tous les médias inutilisés et retourne leurs identifiants.</li>
+                <li><code>GET /media/disk</code> donne les octets totaux, utilisés et disponibles sur le volume.</li>
+            </ul>
+            <p>Un doublon, un import déjà en cours ou la suppression d’un média référencé reçoit <code>409</code>. Un formulaire incomplet reçoit <code>400</code>, un délai de réception dépassé reçoit <code>408</code>, une taille supérieure à la limite reçoit <code>413</code>, un contenu illisible reçoit <code>415</code> et un espace disque insuffisant reçoit <code>507</code>.</p>
+        </section>
+        <section>
+            <h2>Playlists</h2>
+            <ul>
+                <li><code>GET /playlists</code> liste les playlists. <code>POST /playlists</code> crée une liste avec ses réglages et ses entrées.</li>
+                <li><code>GET /playlists/{playlist_id}</code> retourne les réglages et entrées. <code>PUT /playlists/{playlist_id}</code> remplace ce document et <code>DELETE /playlists/{playlist_id}</code> supprime une playlist inactive.</li>
+                <li><code>POST /playlists/{playlist_id}/activate</code> sélectionne la playlist pour la prochaine transition. Ajoutez <code>?immediate=true</code> pour changer le média immédiatement.</li>
+            </ul>
+            <p>Le tableau <code>items</code> détermine l’ordre. Le mode vaut <code>sequential</code> ou <code>shuffle</code>. Utilisez <code>cut</code>, <code>fade</code> ou <code>slide</code> pour la transition et <code>contain</code>, <code>cover</code> ou <code>stretch</code> pour <code>fit</code>. Le fond <code>background</code> accepte une couleur hexadécimale à six chiffres. Activez le son avec <code>audio: true</code>. Les dates s’expriment avec un fuseau horaire. Le début est inclus et la fin est exclue.</p>
+            <p>Pour éviter d’écraser la modification d’un autre administrateur, transmettez au <code>PUT</code> la valeur <code>edit_revision</code> renvoyée par le <code>GET</code>. En cas de <code>409</code>, récupérez la dernière version de la playlist.</p>
+            <pre><code>{
+  "name": "Accueil",
+  "mode": "sequential",
+  "transition": "fade",
+  "fit": "contain",
+  "background": "#000000",
+  "audio": false,
+  "items": [
+    {"media_id": 1, "duration_seconds": 12, "enabled": true},
+    {"media_id": 2, "starts_at": "2026-11-25T09:00:00+01:00"}
+  ]
+}</code></pre>
+        </section>
+        <section>
+            <h2>Lecteur</h2>
+            <ul>
+                <li><code>GET /player/state</code> retourne l’état courant. Le champ <code>refresh_at</code> indique la prochaine borne horaire éventuelle.</li>
+                <li><code>POST /player/commands/{command}</code> prend <code>play</code>, <code>pause</code>, <code>resume</code>, <code>next</code>, <code>previous</code> ou <code>finish-priority</code>. <code>play</code> repart du début et <code>resume</code> reprend la lecture courante.</li>
+                <li><code>POST /player/priority</code> reçoit un <code>media_id</code> et une <code>duration_seconds</code> facultative. Le kiosque reprend ensuite à l’entrée précédente de la playlist si elle est encore diffusable.</li>
+                <li><code>PUT /player/output</code> reçoit <code>volume</code> entre 0 et 100 ou <code>blackout_seconds</code>. Envoyez <code>blackout_seconds: 0</code> pour rétablir l’image.</li>
+            </ul>
+            <p>Avec une durée explicite, le kiosque coupe ou répète la vidéo pour respecter le temps d’affichage. Sans durée explicite, une image dure 8 secondes et une vidéo joue jusqu’à la fin.</p>
+        </section>
+        <section>
+            <h2>Raspberry Pi et paramètres</h2>
+            <ul>
+                <li><code>GET /system/status</code> renvoie le nom de la machine, les métriques disponibles et les limites d’import.</li>
+                <li><code>GET /settings/diagnostic</code> indique les pannes du catalogue, du stockage, de l’horloge, du kiosque et du hotspot.</li>
+                <li><code>GET /settings/clock</code> donne l’heure système et son état de confiance. <code>PUT /settings/clock</code> accepte un champ <code>datetime</code> ISO 8601 avec fuseau et désactive la synchronisation réseau. Lorsque l’heure est incertaine, seules les entrées sans dates sont diffusées.</li>
+                <li><code>GET /settings/display</code> et <code>PUT /settings/display</code> consultent et modifient l’orientation et les valeurs par défaut.</li>
+                <li><code>PUT /settings/hostname</code> et <code>PUT /settings/hotspot</code> modifient le système local lorsqu’il autorise ces opérations. <code>GET /settings/hotspot</code> renvoie le profil, le SSID, l’adresse et l’état. Le mot de passe reste hors de la réponse.</li>
+                <li><code>PUT /settings/hotspot</code> renvoie l’identifiant d’un essai. Reconnectez-vous au point d’accès puis envoyez le <code>trial_id</code> à <code>POST /settings/hotspot/confirm</code>. Le profil précédent revient automatiquement sans confirmation.</li>
+                <li><code>GET /settings/hotspot/qr/wifi</code> retourne le QR de connexion Wi-Fi. <code>GET /settings/hotspot/qr/admin</code> retourne le QR de l’URL locale.</li>
+                <li><code>GET /settings/api-keys</code>, <code>POST /settings/api-keys</code> et <code>DELETE /settings/api-keys/{key_id}</code> listent, créent et révoquent les clés d’intégration.</li>
+            </ul>
+            <p>Les routes <code>/settings</code> exigent la clé principale. Le secret d’une clé d’intégration est fourni par la réponse de création.</p>
+        </section>
+        <section>
+            <h2>Notifications WebSocket</h2>
+            <p>Connectez un client capable d’envoyer <code>X-API-Key</code> à <code>ws://192.168.4.1/api/v1/events</code>. Le serveur envoie <code>{"type":"ready"}</code> après connexion et <code>{"type":"changed"}</code> après validation des modifications. Relisez les ressources REST au signal <code>ready</code> ou <code>changed</code>. Les signaux rapprochés peuvent être regroupés.</p>
+            <p>Le navigateur du kiosque utilise <code>GET /kiosk/state</code>, <code>POST /kiosk/advance</code>, <code>POST /kiosk/report</code> et le WebSocket <code>/kiosk/events</code> depuis la boucle locale du Pi. <code>GET /player/state</code> renvoie le dernier état confirmé à l’écran dans <code>displayed</code> lorsqu’il est disponible.</p>
+        </section>
+    </main>
+</body>
+</html>

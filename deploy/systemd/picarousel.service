@@ -1,0 +1,29 @@
+[Unit]
+Description=API locale PiCarousel
+After=local-fs.target
+
+[Service]
+Type=exec
+User=picarousel
+Group=picarousel
+StateDirectory=picarousel
+StateDirectoryMode=0750
+Environment=PICAROUSEL_DATA_DIR=/var/lib/picarousel
+RuntimeDirectory=picarousel
+RuntimeDirectoryMode=0750
+Environment=PICAROUSEL_RUNTIME_DIR=/run/picarousel
+Environment=TMPDIR=/var/lib/picarousel
+EnvironmentFile=-/etc/picarousel/picarousel.env
+ExecStart=/opt/picarousel/.venv/bin/uvicorn picarousel.app:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1 --ws websockets-sansio --ws-max-size 16384 --no-access-log
+Restart=always
+RestartSec=3s
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=30
+UMask=0027
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

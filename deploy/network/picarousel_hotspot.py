@@ -1,0 +1,399 @@
+#!/usr/bin/python3
+"""Interface privilégiée pour le seul profil NetworkManager de PiCarousel."""
+
+import fcntl
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from uuid import UUID, uuid4
+
+
+ADDRESS = "192.168.4.1/24"
+PROFILE = "PiCarousel-hotspot"
+EXECUTABLE = "/usr/libexec/picarousel-hotspot"
+NMCLI = "/usr/bin/nmcli"
+SYSTEMD_RUN = "/usr/bin/systemd-run"
+TRIAL_SECONDS = 180
+APPLY_DELAY = 3
+
+
+class HotspotError(Exception):
+    pass
+
+
+def run(*command: str, timeout: int = 8) -> str:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=True,
+                                env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError) as error:
+        raise HotspotError(f"Échec de {Path(command[0]).name}.") from error
+    return result.stdout.strip()
+
+
+def atomic_write(path: Path, text: str) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    sync_directory(path.parent)
+
+
+def sync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def load(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+
+
+def trial_expired(trial: dict) -> bool:
+    deadline = trial.get("monotonic_deadline")
+    if deadline is not None:
+        return time.monotonic() >= deadline
+    return time.time() >= trial.get("deadline", float("inf"))
+
+
+def credentials(ssid: object, password: object) -> tuple[str, str]:
+    if not isinstance(ssid, str) or not ssid.isprintable() or not 1 <= len(ssid.encode()) <= 32:
+        raise HotspotError("Le SSID doit contenir 1 à 32 octets imprimables.")
+    if not isinstance(password, str) or not (8 <= len(password) <= 63 and password.isascii() and password.isprintable()):
+        raise HotspotError("Le mot de passe doit contenir 8 à 63 caractères ASCII imprimables.")
+    return ssid, password
+
+
+def keyfile(config: dict) -> str:
+    ssid = ";".join(str(byte) for byte in config["ssid"].encode()) + ";"
+    # Échappement GKeyFile. La clé Wi-Fi ne passe jamais dans les arguments d’un processus.
+    password = config["password"].replace("\\", "\\\\").replace(" ", "\\s")
+    return f"""[connection]
+id={PROFILE}
+uuid={config['uuid']}
+type=wifi
+interface-name={config['interface']}
+autoconnect=true
+autoconnect-priority=999
+autoconnect-retries=0
+
+[wifi]
+mode=ap
+band=bg
+ssid={ssid}
+
+[wifi-security]
+key-mgmt=wpa-psk
+proto=rsn;
+psk={password}
+psk-flags=0
+
+[ipv4]
+method=shared
+address1={ADDRESS}
+never-default=true
+
+[ipv6]
+method=disabled
+"""
+
+
+class Hotspot:
+    def __init__(
+        self, state: Path = Path("/var/lib/picarousel-hotspot"),
+        profile: Path = Path("/etc/NetworkManager/system-connections/picarousel-hotspot.nmconnection"),
+    ) -> None:
+        self.state = state
+        self.profile = profile
+        self.active = state / "active.json"
+        self.trial = state / "trial.json"
+        self.outcome = state / "outcome.json"
+
+    def record(self, path: Path, value: dict) -> None:
+        atomic_write(path, json.dumps(value, ensure_ascii=False))
+
+    def remove_trial(self) -> None:
+        self.trial.unlink(missing_ok=True)
+        sync_directory(self.state)
+
+    def active_uuid(self, interface: str) -> str | None:
+        result = run(NMCLI, "-t", "--escape", "no", "-f", "UUID,DEVICE", "connection", "show", "--active")
+        for line in result.splitlines():
+            identifier, _, device = line.partition(":")
+            if device == interface:
+                return str(UUID(identifier))
+        return None
+
+    def online(self, config: dict) -> bool:
+        interface = config["interface"]
+        return self.active_uuid(interface) == config["uuid"] and ADDRESS in run(
+            NMCLI, "-g", "IP4.ADDRESS", "device", "show", interface
+        ).splitlines()
+
+    def activate(self, config: dict) -> None:
+        atomic_write(self.profile, keyfile(config))
+        run(NMCLI, "connection", "load", str(self.profile))
+        if self.active_uuid(config["interface"]) == config["uuid"]:
+            run(NMCLI, "--wait", "5", "connection", "down", "uuid", config["uuid"])
+        run(NMCLI, "--wait", "20", "connection", "up", "uuid", config["uuid"],
+            "ifname", config["interface"], timeout=24)
+        if not self.online(config):
+            raise HotspotError("Le point d’accès n’a pas obtenu l’adresse attendue.")
+
+    def restore(self, trial: dict) -> None:
+        before = load(self.active)
+        candidate = trial["candidate"]
+        if before == candidate:
+            # La confirmation était déjà durable au moment de l’interruption.
+            self.record(self.outcome, {"phase": None})
+            self.remove_trial()
+            return
+        if before is not None:
+            if trial.get("phase") != "queued" or not self.online(before):
+                self.activate(before)
+        else:
+            uuids = run(NMCLI, "-g", "UUID", "connection", "show").splitlines()
+            if candidate["uuid"] in uuids:
+                run(NMCLI, "connection", "delete", "uuid", candidate["uuid"])
+            self.profile.unlink(missing_ok=True)
+            sync_directory(self.profile.parent)
+            run(NMCLI, "connection", "reload")
+            if trial.get("previous"):
+                run(NMCLI, "--wait", "20", "connection", "up", "uuid", trial["previous"], timeout=24)
+        self.record(self.outcome, {"phase": "rolled_back"})
+        self.remove_trial()
+
+    def commit(self, candidate: dict) -> None:
+        self.record(self.active, candidate)
+        self.record(self.outcome, {"phase": None})
+        self.remove_trial()
+
+    def install(self, interface: str) -> None:
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", interface) or interface.startswith("-"):
+            raise HotspotError("Nom d’interface invalide.")
+        if load(self.trial):
+            self.recover()
+        existing = load(self.active)
+        if existing:
+            if existing["interface"] != interface:
+                raise HotspotError("Le point d’accès est déjà associé à une autre interface.")
+            if not self.online(existing):
+                self.activate(existing)
+            return
+        if self.profile.exists():
+            raise HotspotError("Le fichier NetworkManager réservé à PiCarousel existe déjà.")
+        if run(NMCLI, "-g", "GENERAL.TYPE", "device", "show", interface) != "wifi" or run(
+            NMCLI, "-g", "WIFI-PROPERTIES.AP", "device", "show", interface
+        ) != "yes":
+            raise HotspotError("Cette interface Wi-Fi ne prend pas en charge le mode point d’accès.")
+        candidate = {"uuid": str(uuid4()), "interface": interface, "ssid": "PiCarousel",
+                     "password": secrets.token_urlsafe(24)}
+        trial = {"candidate": candidate, "previous": self.active_uuid(interface)}
+        self.record(self.trial, trial)
+        try:
+            self.activate(candidate)
+        except (HotspotError, OSError):
+            self.restore(trial)
+            raise
+        self.commit(candidate)
+
+    def ensure(self) -> None:
+        trial = load(self.trial)
+        if trial:
+            if trial_expired(trial):
+                self.restore(trial)
+            return
+        profile = load(self.active)
+        if profile and not self.online(profile):
+            if not self.profile.is_file():
+                self.activate(profile)
+            else:
+                run(NMCLI, "--wait", "20", "connection", "up", "uuid", profile["uuid"],
+                    "ifname", profile["interface"], timeout=24)
+                if not self.online(profile):
+                    raise HotspotError("Le hotspot n’a pas repris son adresse locale.")
+
+    def uninstall(self) -> None:
+        self.recover()
+        config = load(self.active)
+        if not config:
+            return
+        uuids = run(NMCLI, "-g", "UUID", "connection", "show").splitlines()
+        if config["uuid"] in uuids:
+            run(NMCLI, "connection", "delete", "uuid", config["uuid"])
+        self.profile.unlink(missing_ok=True)
+        sync_directory(self.profile.parent)
+
+    def schedule(self, operation: str, token: str, delay: int) -> None:
+        run(SYSTEMD_RUN, "--quiet", "--collect", f"--unit=picarousel-hotspot-{operation}-{token}",
+            f"--on-active={delay}s", "--timer-property=AccuracySec=1s",
+            "--property=ProtectSystem=strict", "--property=NoNewPrivileges=yes",
+            "--property=ProtectHome=yes", "--property=UMask=0077",
+            "--property=ReadWritePaths=/etc/NetworkManager/system-connections /var/lib/picarousel-hotspot",
+            EXECUTABLE, operation, token)
+
+    def configure(self, ssid: object, password: object) -> dict:
+        if load(self.trial):
+            raise HotspotError("Une modification Wi-Fi attend déjà sa confirmation.")
+        before = load(self.active)
+        if not before:
+            raise HotspotError("Le point d’accès doit d’abord être installé sur le Raspberry Pi.")
+        name, secret = credentials(ssid, before["password"] if password is None else password)
+        candidate = {**before, "ssid": name, "password": secret}
+        if before == candidate:
+            return self.status()
+        token = secrets.token_hex(8)
+        trial = {"id": token, "candidate": candidate, "phase": "queued",
+                 "monotonic_deadline": time.monotonic() + 30}
+        self.record(self.trial, trial)
+        try:
+            self.schedule("apply", token, APPLY_DELAY)
+        except HotspotError:
+            self.remove_trial()
+            raise
+        return self.status()
+
+    def apply(self, token: str) -> None:
+        trial = load(self.trial)
+        if not trial or trial.get("id") != token or trial.get("phase") != "queued":
+            return
+        try:
+            self.schedule("expire", token, TRIAL_SECONDS)
+            trial.update(phase="trial", deadline=int(time.time()) + TRIAL_SECONDS,
+                         monotonic_deadline=time.monotonic() + TRIAL_SECONDS)
+            self.record(self.trial, trial)
+            self.activate(trial["candidate"])
+        except (HotspotError, OSError):
+            self.restore(trial)
+            raise
+
+    def expire(self, token: str) -> None:
+        trial = load(self.trial)
+        if trial and trial.get("id") == token:
+            self.restore(trial)
+
+    def recover(self) -> None:
+        trial = load(self.trial)
+        if trial:
+            self.restore(trial)
+
+    def confirm(self, token: object) -> dict:
+        trial = load(self.trial)
+        if not trial or token != trial.get("id") or trial.get("phase") != "trial":
+            raise HotspotError("Aucun essai Wi-Fi correspondant ne peut être confirmé.")
+        if trial_expired(trial):
+            self.restore(trial)
+            raise HotspotError("Le délai de confirmation du Wi-Fi a expiré.")
+        candidate = trial["candidate"]
+        if not self.online(candidate):
+            raise HotspotError("Le nouveau point d’accès n’est pas actif.")
+        self.commit(candidate)
+        return self.status()
+
+    def status(self, *, reveal: bool = False) -> dict:
+        trial = load(self.trial)
+        live = trial["candidate"] if trial and trial.get("phase") == "trial" else load(self.active)
+        phase = trial.get("phase") if trial else (load(self.outcome) or {}).get("phase")
+        active = False
+        if live:
+            try:
+                active = self.online(live)
+            except HotspotError:
+                pass
+        status = {
+            "profile": PROFILE,
+            "ssid": live["ssid"] if live else None,
+            "interface": live["interface"] if live else None,
+            "address": ADDRESS.split("/")[0],
+            "active": active,
+            "manageable": live is not None,
+            "phase": phase,
+            "pending_ssid": trial["candidate"]["ssid"] if trial and trial.get("phase") == "queued" else None,
+            "trial_id": trial.get("id") if trial else None,
+            "deadline": trial.get("deadline") if trial else None,
+        }
+        if reveal and live:
+            status["password"] = live["password"]
+        return status
+
+    def dispatch(self, request: object) -> dict:
+        if not isinstance(request, dict):
+            raise HotspotError("Requête invalide.")
+        operation = request.get("operation")
+        if operation in ("status", "credentials") and request.keys() == {"operation"}:
+            return self.status(reveal=operation == "credentials")
+        if operation == "configure" and request.keys() == {"operation", "ssid", "password"}:
+            return self.configure(request["ssid"], request["password"])
+        if operation == "confirm" and request.keys() == {"operation", "trial_id"}:
+            return self.confirm(request["trial_id"])
+        if operation == "set-clock" and request.keys() == {"operation", "epoch"}:
+            epoch = request["epoch"]
+            if type(epoch) is not int or not 1704067200 <= epoch < 4102444800:
+                raise HotspotError("Date hors des limites autorisées.")
+            run("/usr/bin/timedatectl", "set-ntp", "false")
+            run("/usr/bin/timedatectl", "set-time", f"@{epoch}")
+            return {"epoch": epoch}
+        raise HotspotError("Opération locale inconnue.")
+
+
+def main(argv: list[str]) -> int:
+    if os.geteuid() != 0:
+        print("Ce service doit être exécuté par systemd ou administré depuis la console root.", file=sys.stderr)
+        return 1
+    hotspot = Hotspot()
+    hotspot.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        request = None
+        if argv == ["serve"]:
+            line = sys.stdin.buffer.readline(4097)
+            if len(line) > 4096 or not line.endswith(b"\n"):
+                raise HotspotError("Requête Wi-Fi trop volumineuse ou incomplète.")
+            request = json.loads(line)
+        with (hotspot.state / "lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if argv == ["serve"] else 0))
+            if argv == ["serve"]:
+                print(json.dumps({"result": hotspot.dispatch(request)}))
+            elif argv == ["recover"]:
+                hotspot.recover()
+            elif argv == ["ensure"]:
+                hotspot.ensure()
+            elif argv == ["uninstall"]:
+                hotspot.uninstall()
+            elif argv == ["credentials"]:
+                print(json.dumps(hotspot.status(reveal=True), ensure_ascii=False, indent=2))
+            elif len(argv) == 2 and argv[0] == "install":
+                hotspot.install(argv[1])
+            elif len(argv) == 2 and argv[0] in ("apply", "expire"):
+                if not re.fullmatch("[0-9a-f]{16}", argv[1]):
+                    raise HotspotError("Identifiant d’essai Wi-Fi invalide.")
+                (hotspot.apply if argv[0] == "apply" else hotspot.expire)(argv[1])
+            else:
+                raise HotspotError("Commande attendue : install INTERFACE, recover ou credentials.")
+    except (HotspotError, OSError, ValueError) as error:
+        # Ne jamais journaliser une valeur fournie ou le détail d’un sous-processus.
+        message = str(error) if isinstance(error, HotspotError) else "Le service Wi-Fi est occupé ou indisponible."
+        if argv == ["serve"]:
+            print(json.dumps({"error": message}))
+        else:
+            print(message, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,100 @@
+# Installation et maintenance de PiCarousel
+
+## Première installation
+
+Utiliser Raspberry Pi OS Bookworm ou supérieur en **64 bits (arm64)** sur un Raspberry Pi avec une interface Wi-Fi compatible point d’accès. Les éditions avec bureau et Lite utilisent LightDM pour la session kiosque. Brancher l’écran HDMI. Lancer l’installation depuis la console locale, car l’interface Wi-Fi sélectionnée va devenir un point d’accès. Une liaison Ethernet ou une autre interface réseau peut fournir Internet pendant le provisionnement.
+
+```sh
+sudo ./scripts/install.sh
+```
+
+Le script choisit l’interface Wi-Fi intégrée `wlan0` si elle est disponible. S’il manque le pays Wi-Fi, il le demande sur une console interactive. Pour une installation sans interaction ou avec une autre interface, fournir les paramètres explicitement. `FR` ci-dessous est un exemple à remplacer par le code du pays où le Pi est utilisé.
+
+```sh
+sudo ./scripts/install.sh --wifi-interface wlan0 --wifi-country FR --graphics auto
+```
+
+La sélection graphique automatique reprend la session détectée ou un choix déjà installé. Elle utilise labwc sur une installation sans choix graphique existant. `--graphics wayland` et `--graphics x11` permettent de fixer le mode. L’installation crée `picarousel` pour l’API et `picarousel-kiosk` pour Chromium. LightDM ouvre la session du kiosque au prochain démarrage. Sous Wayland, cette session labwc ne lance aucun gestionnaire d’inactivité. Sous X11, elle utilise Openbox et désactive l’économiseur et DPMS avec `xset`. Le profil dédié désactive aussi la suspension et l’hibernation du système.
+
+L’environnement Python actif est accessible à `/opt/picarousel/.venv`. L’API initialise et vérifie le catalogue dans `/var/lib/picarousel` sous le compte de service. Nginx expose l’interface web et le hotspot persistant répond à `192.168.4.1`. systemd supervise l’API et Chromium, et relance les services réseau et graphiques en cas d’échec. Le script contrôle Nginx, l’API via le proxy, l’adresse du hotspot et la génération des QR codes. Le contrôle visuel HDMI se fait après redémarrage. [Configuration de Raspberry Pi OS](https://www.raspberrypi.com/documentation/computers/configuration.html)
+
+### Première connexion
+
+1. Consulter les identifiants Wi-Fi sur la console avec `sudo /usr/libexec/picarousel-hotspot credentials`. La valeur est réservée à l’opérateur qui inscrit les appareils.
+2. Connecter le téléphone au SSID **PiCarousel** et ouvrir [l’administration](http://192.168.4.1/). Lire la clé API dans `/etc/picarousel/picarousel.env` avec les droits root.
+3. Les QR codes initiaux se trouvent sous `/etc/picarousel/enrollment/`, en mode privé. `wifi.png` contient le secret Wi-Fi. `admin.png` contient uniquement l’URL. Après une modification Wi-Fi, utiliser les QR codes à jour dans l’administration.
+4. Redémarrer le Pi et vérifier la session kiosque. [Recette réseau sur Raspberry Pi](NETWORK_VALIDATION.md)
+
+Une relance de l’installation conserve le catalogue, les médias, les clés et le mot de passe Wi-Fi. Si des fichiers de médias existent sans catalogue, le script demande de restaurer un catalogue avant le démarrage. Les fichiers trouvés sans référence pendant la récupération du catalogue sont conservés dans `/var/lib/picarousel/.recovered/` pour examen. Le dossier contient des fichiers qui ne figurent pas dans la médiathèque.
+
+Sur une ancienne installation où Nginx et le hotspot utilisaient `10.42.0.0/24`, réaliser la migration depuis la console. L’ancien profil reste disponible tant que vous ne désactivez pas son démarrage automatique.
+
+## Mise à jour et retour arrière
+
+Lancer les scripts depuis le dossier de la version souhaitée.
+
+```sh
+sudo ./scripts/update.sh
+sudo ./scripts/diagnostic.sh
+```
+
+La mise à jour prépare un environnement Python séparé, arrête l’API, sauvegarde le catalogue et les fichiers, puis contrôle la nouvelle version. En cas d’échec, elle rétablit l’environnement, les fichiers de configuration et la sauvegarde des données. Les paquets APT installés par le provisionnement restent en place. Prévoir l’espace nécessaire aux deux environnements Python et à la sauvegarde de tous les médias. La durée d’arrêt dépend de la taille de la sauvegarde.
+
+Pour revenir manuellement à la version précédente, ou reprendre après une bascule interrompue, lancer la commande suivante.
+
+```sh
+sudo ./scripts/update.sh --rollback
+```
+
+Le retour arrière remet le catalogue et les médias du point de sauvegarde en service. Les données plus récentes restent dans un dossier `picarousel.previous-*` sous `/var/lib`. Les sauvegardes de déploiement sont sous `/var/backups/picarousel`. Un changement de session graphique se vérifie après redémarrage.
+
+## Sauvegarde et restauration
+
+```sh
+sudo ./scripts/backup.sh
+sudo ./scripts/backup.sh /mnt/usb/picarousel.tar.gz
+sudo ./scripts/restore.sh /mnt/usb/picarousel.tar.gz
+```
+
+La sauvegarde arrête l’API le temps de copier la médiathèque. Elle contient une copie SQLite cohérente, les originaux et les miniatures. Par défaut, l’archive est créée sous `/var/backups/picarousel` avec des permissions privées. Sur un support USB, les permissions effectives dépendent du système de fichiers et de son montage. La clé principale et les réglages NetworkManager sont des secrets système séparés, à sauvegarder séparément si nécessaire. L’archive contient les empreintes des clés d’intégration si elles existent dans SQLite.
+
+La restauration contrôle le contenu de l’archive et la base, puis synchronise les fichiers et leurs répertoires avant d’activer les données. Les anciennes données restent disponibles dans un dossier daté. Si la vérification de l’API échoue, l’arborescence précédente revient en service.
+
+## Désinstallation
+
+```sh
+sudo ./scripts/uninstall.sh
+```
+
+La désinstallation arrête l’API et le kiosque, retire les composants de PiCarousel et restaure le mode de démarrage et le site Nginx par défaut lorsque l’installation les avait modifiés. Les dépendances système et les sauvegardes sont conservées. Les médias, la base, la clé principale et les identifiants Wi-Fi sont conservés par défaut pour une réinstallation.
+
+```sh
+sudo ./scripts/uninstall.sh --purge-data
+```
+
+L’option `--purge-data` supprime les données locales de PiCarousel, le répertoire personnel du compte kiosque et les secrets actifs. Les sauvegardes restent sous `/var/backups/picarousel`. Exécuter la désinstallation par la console locale, car elle arrête aussi le hotspot.
+
+## Préparer un paquet hors ligne
+
+Sur un Pi de préparation connecté, partir d’une image propre identique à la cible. Utiliser la même version et édition de Raspberry Pi OS, la même architecture et la même version majeure et mineure de Python. La liste de paquets APT téléchargés dépend des paquets préinstallés sur le Pi de préparation. Préparer l’archive avant d’installer PiCarousel sur ce Pi.
+
+```sh
+sudo ./scripts/prepare-offline.sh /mnt/usb/PiCarousel-offline
+```
+
+Le dossier contient les paquets Debian nécessaires à cette image, un dépôt de roues Python et les scripts de déploiement. Il inclut un manifeste de compatibilité et de sommes SHA-256. Transférer le dossier entier depuis un support de confiance, puis le copier dans le répertoire personnel du Pi isolé. Appeler le script via `sh` si le support de transfert n’a pas conservé les bits d’exécution.
+
+```sh
+cd ~/PiCarousel-offline
+sudo sh ./scripts/install.sh --offline .
+```
+
+Une mise à jour hors ligne utilise `sudo ./scripts/update.sh --offline .` depuis le nouveau paquet. En mode hors ligne, l’installateur utilise APT sans téléchargement et pip sans index. Après installation, les deux modes utilisent le même runtime local.
+
+## Diagnostic
+
+```sh
+sudo ./scripts/diagnostic.sh
+```
+
+Le diagnostic affiche les services, les journaux récents, la session graphique, les interfaces, l’espace disque, l’état de l’API et l’intégrité SQLite. Après redémarrage du Pi, le journal systemd est volatil et de taille bornée. Le profil du kiosque est dans le répertoire d’exécution utilisateur. Nginx reçoit des ACL de traversée limitées et sert les médias de secours en boucle locale. [Procédure d’exploitation et de recette matérielle](ROBUSTESSE.md)
