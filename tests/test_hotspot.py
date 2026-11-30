@@ -77,7 +77,7 @@ def network(tmp_path, monkeypatch):
     return hotspot, sim
 
 
-def test_install_defaults_unique_psk_and_ethernet(network):
+def test_install_defaults_fixed_psk_and_ethernet(network):
     hotspot, sim = network
     hotspot.install("wlan0")
     status = hotspot.status()
@@ -85,7 +85,8 @@ def test_install_defaults_unique_psk_and_ethernet(network):
     assert status["active"] and status["interface"] == "wlan0" and status["ssid"] == "PiCarousel"
     assert status["address"] == "192.168.4.1" and "password" not in status
     password = settings["password"]
-    assert len(password) >= 24 and not any(password in arg for command in sim.commands for arg in command)
+    assert password == "picarousel"
+    assert not any(password in arg for command in sim.commands for arg in command if arg != str(hotspot.profile))
     assert stat.S_IMODE(hotspot.profile.stat().st_mode) == 0o600
     for line in ["mode=ap", "band=bg", "autoconnect=true", "method=shared",
                  "address1=192.168.4.1/24", "never-default=true", "key-mgmt=wpa-psk", "proto=rsn;"]:
@@ -93,6 +94,43 @@ def test_install_defaults_unique_psk_and_ethernet(network):
     hotspot.install("wlan0")
     assert hotspot.status(reveal=True)["password"] == password
     assert not any(sim.eth in command or "eth0" in command for command in sim.commands)
+
+
+def test_console_reset_changes_existing_password_only_and_is_idempotent(network):
+    hotspot, sim = network
+    hotspot.install("wlan0")
+    token = hotspot.configure("Écran", "ancien-mot-de-passe")["trial_id"]
+    hotspot.apply(token)
+    hotspot.confirm(token)
+    before = helper.load(hotspot.active)
+
+    hotspot.install("wlan0")
+    assert helper.load(hotspot.active) == before
+    hotspot.reset_password()
+    assert helper.load(hotspot.active) == {**before, "password": "picarousel"}
+    assert hotspot.status()["active"] and "psk=picarousel" in sim.loaded.splitlines()
+    assert not hotspot.trial.exists()
+
+    sim.commands.clear()
+    hotspot.reset_password()
+    assert not sim.commands
+
+
+def test_console_reset_restores_existing_password_on_activation_failure(network):
+    hotspot, sim = network
+    hotspot.install("wlan0")
+    token = hotspot.configure("Écran", "ancien-mot-de-passe")["trial_id"]
+    hotspot.apply(token)
+    hotspot.confirm(token)
+    before = helper.load(hotspot.active)
+
+    sim.remaining_failures = 1
+    with pytest.raises(helper.HotspotError, match="Activation refusée"):
+        hotspot.reset_password()
+
+    assert helper.load(hotspot.active) == before
+    assert hotspot.status()["active"] and "psk=ancien-mot-de-passe" in sim.loaded.splitlines()
+    assert not hotspot.trial.exists()
 
 
 def test_install_refuses_unsupported_wifi_and_restores_legacy_on_failure(network):

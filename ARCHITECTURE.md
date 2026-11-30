@@ -31,6 +31,7 @@ flowchart LR
 | Tableau de bord | Le kiosque signale le média réellement affiché à l’API locale. Le serveur conserve ce signal en mémoire et l’expire en l’absence du kiosque. Les métriques de la machine sont lues dans `/proc` et `/sys` et restent facultatives hors Linux. |
 | Réglages système | Le renommage utilise `hostnamectl` avec une règle Polkit facultative. Un auxiliaire systemd isolé par un socket Unix groupe `picarousel` contrôle le profil réseau dédié et peut régler l’horloge avec un horodatage borné. |
 | Essai Wi-Fi transactionnel | L’auxiliaire écrit un journal root avant d’activer le profil candidat. Un timer systemd restaure le dernier profil confirmé si l’essai expire. L’échec d’activation et le service de démarrage déclenchent la même restauration. NetworkManager lit le secret dans un profil root en mode `0600`. |
+| Première connexion Wi-Fi | Le hotspot fournit un mot de passe par défaut fixe et public. Les mises à jour conservent le profil confirmé. Une commande réservée à root rétablit le mot de passe par défaut et restaure le profil précédent si l’activation échoue. |
 | Adressage fixe | NetworkManager publie le SSID et fournit DHCP. `192.168.4.1` fonctionne sans mDNS ou DNS externe. Le mode partagé de NetworkManager peut partager un éventuel accès amont. Pour une exploitation isolée, laisser Ethernet débranché. |
 
 ## Données et déploiement

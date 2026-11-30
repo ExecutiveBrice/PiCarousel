@@ -20,12 +20,22 @@ L’environnement Python actif est accessible à `/opt/picarousel/.venv`. L’AP
 
 ### Première connexion
 
-1. Consulter les identifiants Wi-Fi sur la console avec `sudo /usr/libexec/picarousel-hotspot credentials`. La valeur est réservée à l’opérateur qui inscrit les appareils.
-2. Connecter le téléphone au SSID **PiCarousel** et ouvrir [l’administration](http://192.168.4.1/). Lire la clé API dans `/etc/picarousel/picarousel.env` avec les droits root.
-3. Les QR codes initiaux se trouvent sous `/etc/picarousel/enrollment/`, en mode privé. `wifi.png` contient le secret Wi-Fi. `admin.png` contient uniquement l’URL. Après une modification Wi-Fi, utiliser les QR codes à jour dans l’administration.
+1. Connecter le téléphone au réseau **PiCarousel** avec le mot de passe par défaut **`picarousel`**, en minuscules. Pour consulter les identifiants en service sur la console, exécuter `sudo /usr/libexec/picarousel-hotspot credentials`.
+2. Ouvrir [l’administration](http://192.168.4.1/) et saisir la clé API disponible dans `/etc/picarousel/picarousel.env` avec les droits root.
+3. Les QR codes initiaux se trouvent sous `/etc/picarousel/enrollment/`, en mode privé. `wifi.png` contient le mot de passe Wi-Fi. `admin.png` contient uniquement l’URL. Après une modification Wi-Fi, utiliser les QR codes à jour dans l’administration.
 4. Redémarrer le Pi et vérifier la session kiosque. [Recette réseau sur Raspberry Pi](NETWORK_VALIDATION.md)
 
 Une relance de l’installation conserve le catalogue, les médias, les clés et le mot de passe Wi-Fi. Si des fichiers de médias existent sans catalogue, le script demande de restaurer un catalogue avant le démarrage. Les fichiers trouvés sans référence pendant la récupération du catalogue sont conservés dans `/var/lib/picarousel/.recovered/` pour examen. Le dossier contient des fichiers qui ne figurent pas dans la médiathèque.
+
+### Réinitialiser le mot de passe Wi-Fi
+
+Après la mise à jour d’un Pi déjà installé, exécuter cette commande depuis sa console pour appliquer le mot de passe Wi-Fi par défaut au SSID actuel.
+
+```sh
+sudo /usr/libexec/picarousel-hotspot reset-password
+```
+
+Le hotspot redémarre si le mot de passe change. Sur le téléphone, oublier le réseau enregistré puis le rejoindre avec `picarousel`.
 
 Sur une ancienne installation où Nginx et le hotspot utilisaient `10.42.0.0/24`, réaliser la migration depuis la console. L’ancien profil reste disponible tant que vous ne désactivez pas son démarrage automatique.
 

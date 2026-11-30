@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 ADDRESS = "192.168.4.1/24"
 PROFILE = "PiCarousel-hotspot"
+DEFAULT_PASSWORD = "picarousel"
 EXECUTABLE = "/usr/libexec/picarousel-hotspot"
 NMCLI = "/usr/bin/nmcli"
 SYSTEMD_RUN = "/usr/bin/systemd-run"
@@ -183,6 +184,16 @@ class Hotspot:
         self.record(self.outcome, {"phase": None})
         self.remove_trial()
 
+    def activate_confirmed(self, candidate: dict, previous: str | None = None) -> None:
+        trial = {"candidate": candidate, "previous": previous}
+        self.record(self.trial, trial)
+        try:
+            self.activate(candidate)
+        except (HotspotError, OSError):
+            self.restore(trial)
+            raise
+        self.commit(candidate)
+
     def install(self, interface: str) -> None:
         if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", interface) or interface.startswith("-"):
             raise HotspotError("Nom d’interface invalide.")
@@ -202,15 +213,16 @@ class Hotspot:
         ) != "yes":
             raise HotspotError("Cette interface Wi-Fi ne prend pas en charge le mode point d’accès.")
         candidate = {"uuid": str(uuid4()), "interface": interface, "ssid": "PiCarousel",
-                     "password": secrets.token_urlsafe(24)}
-        trial = {"candidate": candidate, "previous": self.active_uuid(interface)}
-        self.record(self.trial, trial)
-        try:
-            self.activate(candidate)
-        except (HotspotError, OSError):
-            self.restore(trial)
-            raise
-        self.commit(candidate)
+                     "password": DEFAULT_PASSWORD}
+        self.activate_confirmed(candidate, previous=self.active_uuid(interface))
+
+    def reset_password(self) -> None:
+        self.recover()
+        existing = load(self.active)
+        if not existing:
+            raise HotspotError("Le point d’accès doit d’abord être installé sur le Raspberry Pi.")
+        if existing["password"] != DEFAULT_PASSWORD:
+            self.activate_confirmed({**existing, "password": DEFAULT_PASSWORD})
 
     def ensure(self) -> None:
         trial = load(self.trial)
@@ -376,6 +388,8 @@ def main(argv: list[str]) -> int:
                 hotspot.uninstall()
             elif argv == ["credentials"]:
                 print(json.dumps(hotspot.status(reveal=True), ensure_ascii=False, indent=2))
+            elif argv == ["reset-password"]:
+                hotspot.reset_password()
             elif len(argv) == 2 and argv[0] == "install":
                 hotspot.install(argv[1])
             elif len(argv) == 2 and argv[0] in ("apply", "expire"):
@@ -383,7 +397,7 @@ def main(argv: list[str]) -> int:
                     raise HotspotError("Identifiant d’essai Wi-Fi invalide.")
                 (hotspot.apply if argv[0] == "apply" else hotspot.expire)(argv[1])
             else:
-                raise HotspotError("Commande attendue : install INTERFACE, recover ou credentials.")
+                raise HotspotError("Commande attendue : install INTERFACE, recover, credentials ou reset-password.")
     except (HotspotError, OSError, ValueError) as error:
         # Ne jamais journaliser une valeur fournie ou le détail d’un sous-processus.
         message = str(error) if isinstance(error, HotspotError) else "Le service Wi-Fi est occupé ou indisponible."

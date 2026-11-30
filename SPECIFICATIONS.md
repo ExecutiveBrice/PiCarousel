@@ -32,7 +32,7 @@ Le contrat complet des routes REST est exposé par `/openapi.json`. La page loca
 ## Critères de recette sur Raspberry Pi
 
 1. Démarrer à froid avec HDMI raccordé, Ethernet débranché et sans réseau Wi-Fi externe. Le SSID `PiCarousel` apparaît et Chromium affiche `/player` automatiquement.
-2. Connecter un smartphone au hotspot. Il obtient une adresse IPv4 et accède à `http://192.168.4.1/` et à la documentation locale.
+2. Connecter un smartphone au hotspot avec le mot de passe `picarousel` sur une installation neuve. Il obtient une adresse IPv4 et accède à `http://192.168.4.1/` et à la documentation locale.
 3. Importer via l’API un JPEG, un GIF animé et un MP4 H.264. Créer et activer une playlist avec des durées personnalisées. Vérifier le cadrage HDMI, le fondu, l’animation et la boucle.
 4. Appeler pause, reprise, suivant, précédent et affichage prioritaire depuis un client REST tiers. Observer la notification WebSocket et vérifier la reprise de la playlist sur l’écran. Refaire une requête de gestion avec une clé absente ou invalide et vérifier son rejet.
 5. Redémarrer l’API pendant la lecture. Vérifier la reconnexion du lecteur, la persistance du catalogue et de l’état logique après redémarrage du Pi, et le comportement si un fichier est illisible.

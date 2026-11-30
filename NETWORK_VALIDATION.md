@@ -6,7 +6,7 @@ Exécuter ces essais depuis une console HDMI ou série disponible pendant toute 
 
 1. Installer l’application, les dépendances système et la configuration Nginx du dépôt. Régler le pays Wi-Fi avec `raspi-config`. Débrancher Ethernet et désactiver les données mobiles du téléphone.
 2. Repérer l’interface Wi-Fi avec `nmcli device status` et lancer `sudo sh deploy/network/install-hotspot.sh wlan0`, en adaptant l’interface. Relever les identifiants avec `sudo /usr/libexec/picarousel-hotspot credentials`. Vérifier que le fichier `/etc/NetworkManager/system-connections/picarousel-hotspot.nmconnection` est propriété de root en mode `0600`.
-3. Connecter un client au SSID `PiCarousel`. Vérifier une adresse DHCP dans `192.168.4.0/24` et un masque /24. Ouvrir `http://192.168.4.1/`, se connecter à l’administration et ouvrir le lecteur. Répéter sur Android, iOS, Windows et macOS en conservant la connexion lorsqu’un système signale l’absence d’Internet.
+3. Sur une installation neuve, connecter un client au SSID `PiCarousel` avec le mot de passe `picarousel`. Vérifier une adresse DHCP dans `192.168.4.0/24` et un masque /24. Ouvrir `http://192.168.4.1/`, se connecter à l’administration et ouvrir le lecteur. Répéter sur Android, iOS, Windows et macOS en conservant la connexion lorsqu’un système signale l’absence d’Internet.
 4. Redémarrer électriquement le Pi. Vérifier le retour du même SSID et du même mot de passe, le DHCP et l’accès à l’administration sans box ni DNS externe.
 5. Scanner les deux QR codes avec un second appareil. Vérifier que le QR Wi-Fi crée une connexion et que le QR d’administration ouvre l’IP locale sans incorporer la clé API.
 
@@ -17,6 +17,7 @@ Exécuter ces essais depuis une console HDMI ou série disponible pendant toute 
 3. Vérifier que l’interface refuse un mot de passe invalide sans redémarrage du point d’accès. Sur un Pi de recette, pour contrôler le chemin d’échec d’activation, rendre temporairement l’interface indisponible pendant le délai d’activation puis la rétablir. Vérifier le retour du profil confirmé. La console permet d’annuler immédiatement l’essai au besoin avec `sudo /usr/libexec/picarousel-hotspot recover`.
 4. Brancher Ethernet sur un réseau dont le sous-réseau diffère de `192.168.4.0/24`. Vérifier l’adresse Ethernet et l’accès simultané au hotspot, puis débrancher le câble et vérifier que l’administration reste joignable. Si une liaison Wi-Fi cliente est nécessaire en plus, effectuer l’essai avec une seconde interface.
 5. Vérifier avec `systemctl show -p User picarousel.service` que le service web tourne sous `picarousel`. Vérifier qu’un appel de mutation ou de QR Wi-Fi avec une clé d’intégration reçoit `403` et qu’une réponse d’état ne contient aucune clé Wi-Fi.
+6. Après avoir confirmé un SSID et un mot de passe personnalisés, lancer `sudo /usr/libexec/picarousel-hotspot reset-password` depuis la console. Vérifier que le SSID personnalisé accepte le mot de passe `picarousel` et que le QR Wi-Fi dans l’administration permet de rejoindre le réseau.
 
 ## Diagnostic local
 
