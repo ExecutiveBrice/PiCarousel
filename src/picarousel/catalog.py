@@ -1,4 +1,4 @@
-import fcntl
+import errno
 import hashlib
 import logging
 import os
@@ -9,6 +9,12 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 MEDIA_TYPES = {
@@ -114,11 +120,19 @@ class Catalog:
         directory = runtime or self.data_dir
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / ".picarousel.lock"
-        # Un verrou existant reste utilisable quand le volume est monté en lecture seule.
-        with (path.open("rb") if path.exists() else path.open("a+b")) as lock:
+        # Sur le Pi, un verrou existant reste utilisable sur un volume en lecture seule.
+        mode = "rb" if os.name != "nt" and path.exists() else "a+b"
+        with path.open(mode) as lock:
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as error:
+                if os.name == "nt":
+                    lock.seek(0)
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as error:
+                busy = errno.EACCES if os.name == "nt" else errno.EAGAIN
+                if error.errno != busy:
+                    raise
                 raise RuntimeError("Le répertoire de données est déjà utilisé par PiCarousel.") from error
             yield
 
@@ -178,6 +192,8 @@ class Catalog:
             directory.mkdir(parents=True, exist_ok=True)
 
     def readonly(self) -> bool:
+        if os.name == "nt":
+            return False
         return bool(os.statvfs(self.data_dir).f_flag & os.ST_RDONLY)
 
     @staticmethod

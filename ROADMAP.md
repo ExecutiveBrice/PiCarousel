@@ -17,8 +17,8 @@
 
 ## Lecteur kiosque
 
-- [x] Plein écran portrait et paysage, durée, son, fond, ajustement et transitions configurables.
-- [x] Préchargement limité au média suivant, actualisation entre deux médias, reconnexion WebSocket et lecture de secours en mémoire.
+- [x] Carrousel A4 portrait sur écrans portrait et paysage, réglage des durées, du son, du fond, de l'ajustement et de l'entrée à droite.
+- [x] Affiches latérales précédente et suivante, miniatures vidéo, actualisation entre deux médias, reconnexion WebSocket et lecture de secours en mémoire.
 - [x] Tests du contrat API, de la migration SQLite et de la logique du navigateur.
 
 ## Administration mobile

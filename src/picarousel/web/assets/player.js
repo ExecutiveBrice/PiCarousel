@@ -8,7 +8,8 @@ const screen = document.querySelector("#screen");
 const message = document.querySelector("#message");
 let state = null;
 let snapshot = null;
-let preload = null;
+let leftCard = null;
+let rightCard = null;
 let epoch = 0;
 let consecutiveFailures = 0;
 let reachable = true;
@@ -85,41 +86,99 @@ function mediaSource(item) {
     return !preview && item.local_url ? item.local_url : item.url;
 }
 
-function updatePreload() {
-    let queue = preview ? previewItems : snapshot?.queue ?? [];
-    if (!preview && !reachable) queue = queue.filter((entry) => !entry.scheduled);
-    const index = queue.findIndex((entry) => entry.id === state?.media?.id);
-    const next = preview || !reachable ? queue[(index + 1) % queue.length]
-        : state?.playback_id === snapshot?.playback_id ? snapshot?.next_media : snapshot?.media;
-    const candidate = next && (!state?.media || mediaSource(next) !== mediaSource(state.media)) ? next : null;
-    if (preload?.url === (candidate ? mediaSource(candidate) : undefined)) {
-        return;
+function createCard(item) {
+    const frame = document.createElement("div");
+    frame.className = "poster";
+    const image = document.createElement("img");
+    image.alt = item.name;
+    frame.append(image);
+    const thumbnail = item.kind === "video" ? `/api/v1/media/${item.id}/thumbnail` : null;
+    if (thumbnail) {
+        image.setAttribute("aria-hidden", "true");
+        image.addEventListener("error", () => {
+            image.hidden = true;
+            frame.dataset.fallback = item.name;
+        }, {once: true});
     }
-    if (preload) {
-        releaseMedia(preload.element);
-        preload = null;
-    }
-    if (candidate) {
-        const element = document.createElement(candidate.kind === "video" ? "video" : "img");
-        if (candidate.kind === "video") {
-            element.preload = "metadata";
-            element.muted = true;
-        }
-        element.src = mediaSource(candidate);
-        preload = {url: mediaSource(candidate), element};
+    return {frame, image, thumbnail, url: mediaSource(item)};
+}
+
+function releaseCard(card) {
+    if (card) {
+        releaseMedia(card.image);
+        card.frame.remove();
     }
 }
 
-function releaseView() {
+function placeCard(card, position) {
+    card.frame.dataset.position = position;
+    if (position === "center") {
+        card.frame.removeAttribute("aria-hidden");
+    } else {
+        card.frame.setAttribute("aria-hidden", "true");
+    }
+    if (!card.frame.parentNode) screen.append(card.frame);
+}
+
+function sideCard(item, position) {
+    const card = createCard(item);
+    card.image.src = card.thumbnail ?? card.url;
+    placeCard(card, position);
+    return card;
+}
+
+function nextInQueue(queue) {
+    if (state.source === "priority") {
+        return queue.find((item) => item.id === snapshot.next_media?.id) ?? queue[0];
+    }
+    const index = queue.findIndex((entry) => entry.id === state.media.id);
+    return queue[(index + 1) % queue.length];
+}
+
+function updateNeighbors(previous = null) {
+    const queue = preview ? previewItems : reachable ? snapshot.queue
+        : snapshot.queue.filter((entry) => !entry.scheduled);
+    const next = preview || !reachable ? nextInQueue(queue)
+        : state.playback_id === snapshot.playback_id ? snapshot.next_media : snapshot.media;
+    const candidate = next && mediaSource(next) !== view.card.url ? next : null;
+    if (rightCard?.url !== (candidate ? mediaSource(candidate) : undefined)) {
+        releaseCard(rightCard);
+        rightCard = candidate ? sideCard(candidate, "right") : null;
+    }
+    if (previous || !candidate || leftCard?.url === view.card.url) {
+        releaseCard(leftCard);
+        leftCard = null;
+    }
+    if (!candidate || previous?.url === view.card.url) {
+        releaseCard(previous);
+    } else if (previous) {
+        leftCard = previous;
+        placeCard(leftCard, "left");
+    } else if (!leftCard && state.source !== "priority") {
+        const index = queue.findIndex((entry) => entry.id === state.media.id);
+        if (index >= 0 && queue.length > 1) {
+            leftCard = sideCard(queue[(index + queue.length - 1) % queue.length], "left");
+        }
+    }
+}
+
+function releaseView(keepCard = false) {
     if (!view) {
-        return;
+        return null;
     }
     const previous = view;
     view = null;
     clearTimeout(previous.timer);
     clearTimeout(previous.watchdog);
     previous.listeners.abort();
-    releaseMedia(previous.element);
+    if (previous.video) releaseMedia(previous.element);
+    if (keepCard && previous.ready && !previous.failed) {
+        const {image, thumbnail} = previous.card;
+        if (thumbnail && !image.hasAttribute("src")) image.src = thumbnail;
+        return previous.card;
+    }
+    releaseCard(previous.card);
+    return null;
 }
 
 function scheduleAdvance(current) {
@@ -159,7 +218,7 @@ function markFailed(current) {
     const queueSize = preview ? previewItems.length : snapshot?.queue.length ?? 0;
     const exhausted = consecutiveFailures >= Math.max(1, queueSize);
     current.remaining = exhausted ? REFRESH_MS : RETRY_MS;
-    current.element.hidden = true;
+    current.card.frame.hidden = true;
     if (current.video) {
         current.element.pause();
     }
@@ -173,11 +232,9 @@ function markReady(current) {
         return;
     }
     clearTimeout(current.watchdog);
-    if (!current.ready && state.transition !== "cut") {
-        current.element.classList.add(`media-${state.transition}`);
-    }
     current.ready = true;
     current.lastProgress = performance.now();
+    if (current.video) current.element.dataset.ready = "true";
     if (current.video && state.status === "playing") watchdog(current);
     consecutiveFailures = 0;
     showMessage("");
@@ -242,7 +299,9 @@ function applyState(next) {
     showOutput();
     if (!state.media) {
         releaseView();
-        updatePreload();
+        releaseCard(leftCard);
+        releaseCard(rightCard);
+        leftCard = rightCard = null;
         document.body.style.setProperty("--player-background", state.background ?? "#000000");
         showMessage("Aucun média à diffuser.");
         reportOutput();
@@ -250,26 +309,29 @@ function applyState(next) {
     }
     if (!changed && view) {
         setTransport(view);
+        updateNeighbors();
         return;
     }
 
-    releaseView();
+    let previous = releaseView(true);
     document.body.style.setProperty("--player-background", state.background ?? "#000000");
     document.body.style.setProperty("--player-fit", state.fit === "stretch" ? "fill" : state.fit ?? "contain");
-    const video = state.media.kind === "video";
-    let element;
-    if (preload?.url === mediaSource(state.media)) {
-        element = preload.element;
-        preload = null;
-        if (element.error || (!video && element.complete && !element.naturalWidth)) {
-            releaseMedia(element);
-            element = null;
-        }
+    screen.dataset.transition = state.transition ?? "cut";
+    let card;
+    const url = mediaSource(state.media);
+    if (previous?.url === url) {
+        card = previous;
+        previous = null;
+    } else if (rightCard?.url === url) {
+        card = rightCard;
+        rightCard = null;
     }
-    const reused = Boolean(element);
-    element ??= document.createElement(video ? "video" : "img");
+    card ??= createCard(state.media);
+    const video = state.media.kind === "video";
+    const element = video ? document.createElement("video") : card.image;
     const current = {
         id: state.playback_id,
+        card,
         element,
         video,
         ready: false,
@@ -282,6 +344,7 @@ function applyState(next) {
     const {signal} = current.listeners;
     element.addEventListener("error", () => markFailed(current), { once: true, signal });
     if (video) {
+        element.setAttribute("aria-label", state.media.name);
         element.muted = !state.audio;
         element.playsInline = true;
         element.preload = "auto";
@@ -304,20 +367,19 @@ function applyState(next) {
             }
         }, {signal});
         element.addEventListener("ended", () => advance(current), {signal});
+        card.frame.append(element);
     } else {
-        element.alt = state.media.name;
         element.addEventListener("load", () => markReady(current), { once: true, signal });
     }
-    screen.replaceChildren(element);
+    placeCard(card, "center");
     watchdog(current);
-    if (!reused) {
-        element.src = mediaSource(state.media);
-    } else if ((!video && element.complete && element.naturalWidth) ||
-               (video && state.status === "paused" && element.readyState >= 2)) {
+    if (!video && element.complete && element.naturalWidth) {
         markReady(current);
+    } else if (video || !element.hasAttribute("src") || element.complete) {
+        element.src = card.url;
     }
     setTransport(current);
-    updatePreload();
+    updateNeighbors(previous);
 }
 
 function choosePreview(media) {
@@ -343,20 +405,16 @@ function accept(next, boundary = false) {
         showOutput();
         setTransport(view);
         reportOutput();
-        updatePreload();
+        updateNeighbors();
     }
 }
 
 function advanceOffline() {
     const queue = snapshot.queue.filter((entry) => !entry.scheduled);
     // Un affichage prioritaire se termine même si la confirmation doit attendre le serveur.
-    const index = queue.findIndex((entry) => entry.id === state.media.id);
-    const next = state.source === "priority"
-        ? queue.find((item) => item.id === snapshot.next_media?.id) ?? queue[0]
-        : queue[(index + 1) % queue.length];
+    const next = nextInQueue(queue);
     if (!next) {
-        releaseView();
-        showMessage("Aucun média à diffuser.");
+        applyState({...state, media: null, playback_id: null, status: "idle"});
         return;
     }
     applyState({
@@ -465,11 +523,12 @@ async function refresh() {
             if (!view) {
                 choosePreview(previewItems[0]);
             }
-            updatePreload();
+            if (view) updateNeighbors();
         }
     } catch {
         if (requestEpoch === epoch) {
             reachable = false;
+            if (view && !preview) updateNeighbors();
         }
         if (!snapshot && !preview && !view) {
             try {

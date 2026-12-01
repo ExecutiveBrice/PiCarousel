@@ -143,6 +143,8 @@ class LocalSystem:
 
     @staticmethod
     def hotspot_exchange(operation: str, **fields) -> dict:
+        if not hasattr(socket, "AF_UNIX"):
+            raise DomainError(503, "Le service local du point d'accès est indisponible.")
         request = json.dumps({"operation": operation, **fields}).encode() + b"\n"
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:

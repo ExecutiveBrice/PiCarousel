@@ -24,17 +24,25 @@ def read_optional(path: Path) -> str:
 
 
 def durable_json(path: Path, payload: str, mode: int = 0o640) -> None:
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, prefix=".picarousel-") as file:
-        temporary = Path(file.name)
-        try:
+    file = tempfile.NamedTemporaryFile(dir=path.parent, delete=False, prefix=".picarousel-")
+    temporary = Path(file.name)
+    try:
+        with file:
             file.write(payload.encode())
-            os.fchmod(file.fileno(), mode)
+            if os.name != "nt":
+                os.fchmod(file.fileno(), mode)
             file.flush()
             os.fsync(file.fileno())
-            temporary.replace(path)
-        finally:
-            temporary.unlink(missing_ok=True)
-    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        temporary.replace(path)
+        sync_directory(path.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def sync_directory(path: Path) -> None:
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
     finally:

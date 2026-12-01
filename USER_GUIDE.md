@@ -15,7 +15,7 @@
 ## Préparer une diffusion
 
 1. Dans **Médiathèque**, sélectionner un ou plusieurs JPEG, PNG, GIF, WebP ou MP4. Pour la vidéo sur Pi 3 B+, privilégier un MP4 H.264 jusqu’à 1080p à 30 images/s et vérifier la fluidité sur l’écran cible.
-2. Dans **Playlists**, créer une liste, ajouter des médias et les réordonner par glisser-déposer ou avec les boutons Monter et Descendre. Configurer les durées, le mode de lecture et les transitions, puis enregistrer.
+2. Dans **Playlists**, créer une liste, ajouter des médias et les réordonner par glisser-déposer ou avec les boutons Monter et Descendre. Configurer les durées, le mode de lecture et l'entrée de la nouvelle affiche à droite, puis enregistrer.
 3. Activer la playlist. La modification ordinaire prend effet à la prochaine transition. La **Télécommande** permet de couper immédiatement vers un média, puis de reprendre le carrousel.
 4. Si des dates de diffusion sont utilisées, vérifier **Paramètres → Date et heure du Pi**. Après un démarrage sans horloge fiable, seules les entrées sans date s’affichent.
 

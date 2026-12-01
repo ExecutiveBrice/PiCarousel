@@ -11,14 +11,22 @@ class Element extends EventTarget {
         super();
         this.tagName = tag.toUpperCase();
         this.paused = true;
-        this.classList = new Set();
+        this.children = [];
         this.dataset = {};
         this.style = new Map();
         this.style.setProperty = this.style.set.bind(this.style);
     }
 
-    replaceChildren(child) { this.child = child; }
-    remove() { this.removed = true; }
+    get child() { return this.children.find((elm) => elm.dataset.position === "center")?.children.at(-1); }
+    append(child) { this.children.push(child); child.parentNode = this; }
+    remove() {
+        if (this.parentNode) {
+            this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+            this.parentNode = null;
+        }
+    }
+    setAttribute(key, value) { this[key] = value; }
+    hasAttribute(key) { return Object.hasOwn(this, key); }
     removeAttribute(key) { delete this[key]; }
     pause() { this.paused = true; }
     play() { this.paused = false; return Promise.resolve(); }
@@ -101,36 +109,75 @@ test("l’image du QR Wi-Fi suit la minuterie habituelle des images", async () =
     assert.equal(h.screen.child.src, a.url);
 });
 
+test("à la fin du timer, les affiches existantes glissent et la suivante arrive à droite", async () => {
+    const h = harness();
+    const d = media(4);
+    await h.respond(snapshot(a, {queue: [a, c, d], next_media: c}));
+    const poster = (position) => h.screen.children.find((frame) => frame.dataset.position === position);
+    const center = poster("center");
+    const right = poster("right");
+    assert.equal(poster("left").children[0].src, d.url);
+    assert.equal(right.children[0].src, c.url);
+    h.screen.child.dispatchEvent(new Event("load"));
+    h.timers.get(h.run("view.timer")).callback();
+    await h.respond(snapshot(c, {queue: [a, c, d], next_media: d}));
+    assert.equal(poster("left"), center);
+    assert.equal(poster("center"), right);
+    assert.equal(poster("right").children[0].src, d.url);
+    assert.equal(h.screen.children.length, 3);
+    assert.equal(poster("left")["aria-hidden"], "true");
+    assert.equal(poster("center")["aria-hidden"], undefined);
+});
+
+test("une playlist à une seule affiche garde le centre à chaque tour", async () => {
+    const h = harness();
+    await h.respond(snapshot(a, {queue: [a], next_media: a}));
+    const image = h.screen.child;
+    image.complete = true;
+    image.naturalWidth = 210;
+    image.dispatchEvent(new Event("load"));
+    h.timers.get(h.run("view.timer")).callback();
+    await h.respond(snapshot(a, {queue: [a], next_media: a, playback_id: "2:1"}));
+    assert.equal(h.screen.child, image);
+    assert.equal(h.screen.children.length, 1);
+    assert.ok(h.timers.get(h.run("view.timer")));
+});
+
 test("un changement à chaud attend la fin, une commande explicite prend effet", async () => {
     const h = harness();
     await h.respond(snapshot());
     const current = h.screen.child;
-    const primed = h.elements[1];
-    assert.equal(primed.preload, "metadata");
-    assert.equal(primed.paused, true);
+    const right = h.screen.children.find((frame) => frame.dataset.position === "right");
+    assert.equal(right.children[0].src, "/api/v1/media/2/thumbnail");
+    assert.ok(h.elements.every((element) => element.tagName !== "VIDEO"));
+    current.dispatchEvent(new Event("load"));
     h.sockets[0].onmessage();
     await h.respond(snapshot(b, {playback_id: "2:2", next_media: c, transition: "slide"}));
     assert.equal(h.screen.child, current);
-    assert.equal(h.elements.length, 2);
+    assert.equal(h.screen.children.length, 3);
 
     h.run("advance(view)");
     assert.equal(JSON.parse(h.requests[0].options.body).playback_id, "1:1");
     await h.respond(null, 409);
     await h.respond(snapshot(b, {playback_id: "2:2", next_media: c, transition: "slide", audio: true,
         fit: "stretch", background: "#123456"}));
-    assert.equal(h.screen.child, primed);
-    assert.equal(current.src, undefined);
-    assert.equal(primed.muted, false);
-    assert.equal(primed.loop, false);
+    const video = h.screen.child;
+    assert.equal(video.parentNode, right);
+    assert.equal(video.src, b.url);
+    assert.equal(current.parentNode.dataset.position, "left");
+    assert.equal(video.muted, false);
+    assert.equal(video.loop, false);
     assert.equal(h.body.style.get("--player-fit"), "fill");
     assert.equal(h.body.style.get("--player-background"), "#123456");
-    primed.dispatchEvent(new Event("playing"));
-    assert.ok(primed.classList.has("media-slide"));
+    video.dispatchEvent(new Event("playing"));
+    assert.equal(h.screen.dataset.transition, "slide");
 
     h.sockets[0].onmessage();
     await h.respond(snapshot(c, {command_revision: 1, next_media: a}));
     assert.equal(h.screen.child.src, c.url);
-    assert.ok(primed.reset && primed.paused && primed.src === undefined);
+    assert.ok(video.reset && video.paused && video.src === undefined);
+    assert.equal(right.dataset.position, "left");
+    assert.equal(right.children.length, 1);
 });
 
 test("l’API indisponible laisse tourner la dernière file et le polling permet la reprise", async () => {
@@ -204,7 +251,7 @@ test("une vidéo figée sans événement d’erreur est ignorée", async () => {
     const stallTimer = h.timers.get(h.run("view.watchdog"));
     h.elapse(stallTimer.delay);
     stallTimer.callback();
-    assert.ok(video.hidden && video.paused);
+    assert.ok(video.parentNode.hidden && video.paused);
     const skipTimer = h.timers.get(h.run("view.timer"));
     skipTimer.callback();
     await h.respond(snapshot(c));

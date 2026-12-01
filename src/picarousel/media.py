@@ -20,6 +20,7 @@ from picarousel.catalog import Catalog
 from picarousel.config import HOTSPOT_ADDRESS, HOTSPOT_HOSTNAME, Settings
 from picarousel.errors import DomainError
 from picarousel.playback import Playback
+from picarousel.resilience import sync_directory
 
 
 logger = logging.getLogger(__name__)
@@ -49,14 +50,6 @@ class PreparedMedia:
     codec: str | None
     content: Path
     thumbnail: Path
-
-
-def _sync_directory(path: Path) -> None:
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
 
 
 def _looks_like_mp4(path: Path) -> bool:
@@ -233,7 +226,7 @@ class MediaLibrary:
         else:
             file_format = _image_thumbnail(source, thumbnail)
         source.chmod(0o644)
-        with thumbnail.open("rb") as target:
+        with thumbnail.open("r+b") as target:
             os.fsync(target.fileno())
 
         name = upload.filename.replace("\\", "/").rsplit("/", 1)[-1].strip()[:255]
@@ -288,8 +281,8 @@ class MediaLibrary:
                     ):
                         os.replace(source, target)
                         moved.append(target)
-                _sync_directory(self.catalog.media_dir)
-                _sync_directory(self.catalog.thumbnail_dir)
+                sync_directory(self.catalog.media_dir)
+                sync_directory(self.catalog.thumbnail_dir)
                 ready_to_commit = True
         except BaseException:
             if not ready_to_commit:

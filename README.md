@@ -8,13 +8,23 @@ Le kiosque `/player` diffuse la playlist active en plein écran. L’administrat
 
 ## Démarrer en local
 
-Le développement nécessite Python 3.11 ou supérieur sous Linux ou macOS. Installer localement `ffmpeg` et `ffprobe` pour les imports vidéo et leur suite de tests.
+Le développement nécessite Python 3.11 ou supérieur. Installer localement `ffmpeg` et `ffprobe` pour les imports vidéo et leur suite de tests.
+
+### Linux et macOS
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[test]'
 python -m uvicorn picarousel.app:app --host 127.0.0.1 --port 8000
+```
+
+### Windows avec PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e '.[test]'
+.\.venv\Scripts\python.exe -m uvicorn picarousel.app:app --host 127.0.0.1 --port 8000
 ```
 
 Visiter [l’administration](http://127.0.0.1:8000/), [le lecteur](http://127.0.0.1:8000/player), [la documentation de l’API](http://127.0.0.1:8000/docs) ou [Swagger UI](http://127.0.0.1:8000/swagger). Le schéma OpenAPI se trouve sur `/openapi.json`. Le premier démarrage crée `data/catalog.sqlite3`, `data/media/` et `data/thumbnails/`.
@@ -70,7 +80,7 @@ Les paramètres se règlent pour chaque playlist lors du `POST /api/v1/playlists
 
 | Champ | Valeurs | Défaut |
 | --- | --- | --- |
-| `transition` | `cut` (sans transition), `fade` (fondu), `slide` (glissement) | `cut` |
+| `transition` | Entrée de la nouvelle affiche à droite. `cut` (directe), `fade` (fondu), `slide` (glissement) | `cut` |
 | `fit` | `contain` (média entier), `cover` (remplissage recadré), `stretch` (étirement) | `contain` |
 | `background` | Couleur hexadécimale `#RRGGBB` | `#000000` |
 | `audio` | `true` ou `false` | `false` |

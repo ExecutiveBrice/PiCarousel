@@ -83,17 +83,63 @@ pre {
 }
 
 .player #screen {
-    position: fixed;
+    position: absolute;
     inset: 0;
     overflow: hidden;
     background: var(--player-background, #000);
+    container-type: size;
 }
 
-.player img, .player video {
+.player .poster {
+    --side-offset: min(30cqw, 85%);
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: min(54cqw, calc(90cqh * 210 / 297));
+    aspect-ratio: 210 / 297;
+    overflow: hidden;
+    background: var(--player-background, #000);
+    box-shadow: 0 0 1.5rem #0008;
+    transform: translate(-50%, -50%);
+}
+
+.player .poster[data-position="center"] {
+    z-index: 2;
+}
+
+.player .poster[data-position="left"] {
+    transform: translate(-50%, -50%) translateX(calc(-1 * var(--side-offset))) scale(.72);
+    opacity: .65;
+}
+
+.player .poster[data-position="right"] {
+    transform: translate(-50%, -50%) translateX(var(--side-offset)) scale(.72);
+    opacity: .65;
+}
+
+.player .poster[data-fallback]:not([data-position="center"])::before {
+    content: attr(data-fallback);
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: #222;
+    overflow-wrap: anywhere;
+    text-align: center;
+}
+
+.player .poster img, .player .poster video {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
     height: 100%;
     object-fit: var(--player-fit, contain);
+}
+
+.player .poster img:not([src]), .player .poster video:not([data-ready]) {
+    visibility: hidden;
 }
 
 .player [hidden] {
@@ -101,7 +147,8 @@ pre {
 }
 
 .player #message {
-    position: fixed;
+    position: absolute;
+    z-index: 3;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
@@ -110,22 +157,24 @@ pre {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .player .media-fade {
-        animation: media-fade 300ms ease-out;
+    .player .poster {
+        transition: transform 360ms ease, opacity 360ms ease;
     }
 
-    @keyframes media-fade {
+    .player #screen[data-transition="fade"] .poster[data-position="right"] {
+        animation: poster-fade 360ms ease-out;
+    }
+
+    @keyframes poster-fade {
         from { opacity: 0; }
-        to { opacity: 1; }
     }
 
-    .player .media-slide {
-        animation: media-slide 300ms ease-out;
+    .player #screen[data-transition="slide"] .poster[data-position="right"] {
+        animation: poster-enter 360ms ease-out;
     }
 
-    @keyframes media-slide {
-        from { transform: translateX(100%); }
-        to { transform: translateX(0); }
+    @keyframes poster-enter {
+        from { translate: 50% 0; }
     }
 }
 
