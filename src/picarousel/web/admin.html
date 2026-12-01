@@ -160,6 +160,15 @@
                             <input id="system-clock" type="datetime-local" step="1" required>
                             <button>Régler l’heure manuellement</button>
                         </form>
+                        <form id="update-form" class="panel form-panel" aria-labelledby="update-heading">
+                            <h2 id="update-heading">Mise à jour de PiCarousel</h2>
+                            <p class="muted">Téléchargez le paquet signé sur votre téléphone quand il a Internet. Connectez-vous ensuite au Wi-Fi du Pi et sélectionnez le fichier téléchargé.</p>
+                            <a href="https://github.com/ExecutiveBrice/PiCarousel/releases" target="_blank" rel="noopener noreferrer">Versions sur GitHub</a>
+                            <label for="update-file">Paquet PiCarousel (.picarousel-update)</label>
+                            <input type="file" id="update-file" required>
+                            <button id="update-start" disabled>Envoyer, installer et redémarrer</button>
+                            <p id="update-info" class="muted" role="status"></p>
+                        </form>
                     </div>
                 </section>
             </div>

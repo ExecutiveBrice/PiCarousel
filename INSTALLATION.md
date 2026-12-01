@@ -66,12 +66,18 @@ Sur une ancienne installation où Nginx et le hotspot utilisaient `10.42.0.0/24`
 
 ## Mise à jour et retour arrière
 
-Lancer les scripts depuis le dossier de la version souhaitée.
+Sur le téléphone, télécharger le fichier signé `.picarousel-update` pendant que le téléphone a Internet. Une fois le fichier enregistré, rejoindre le Wi-Fi de PiCarousel, ouvrir **Paramètres → Mise à jour de PiCarousel**, sélectionner le fichier et cliquer sur **Envoyer, installer et redémarrer**. Le Pi vérifie la signature, contrôle la compatibilité du paquet et installe sans accès Internet. Il redémarre après vérification de la nouvelle version. Le transfert est limité à 1 Gio.
+
+Prévoir sur le Pi de la place pour le transfert, le paquet décompressé et la sauvegarde des médias.
+
+Sur un Pi déjà installé, activer ce bouton en installant par USB ou SSH un dossier hors ligne préparé avec une version qui inclut cette fonctionnalité. Depuis ce dossier, lancer `sudo sh ./scripts/update.sh --offline .` et installer la clé publique comme décrit plus bas. Les commandes de mise à jour en ligne de commande restent disponibles depuis le dossier de la version souhaitée.
 
 ```sh
 sudo ./scripts/update.sh
 sudo ./scripts/diagnostic.sh
 ```
+
+Le journal de la mise à jour depuis l'interface est accessible avec `sudo journalctl -u picarousel-update.service`.
 
 La mise à jour prépare un environnement Python séparé, arrête l’API, sauvegarde le catalogue et les fichiers, puis contrôle la nouvelle version. En cas d’échec, elle rétablit l’environnement, les fichiers de configuration et la sauvegarde des données. Les paquets APT installés par le provisionnement restent en place. Prévoir l’espace nécessaire aux deux environnements Python et à la sauvegarde de tous les médias. La durée d’arrêt dépend de la taille de la sauvegarde.
 
@@ -125,6 +131,32 @@ sudo sh ./scripts/install.sh --offline .
 ```
 
 Une mise à jour hors ligne utilise `sudo ./scripts/update.sh --offline .` depuis le nouveau paquet. En mode hors ligne, l’installateur utilise APT sans téléchargement et pip sans index. Après installation, les deux modes utilisent le même runtime local.
+
+### Signer un paquet pour l'envoi depuis le téléphone
+
+Sur la machine de préparation, créer une paire de clés une seule fois. Garder la clé privée hors du dépôt, des archives et du Raspberry Pi cible.
+
+```sh
+umask 077
+mkdir -p ~/picarousel-update-keys
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out ~/picarousel-update-keys/picarousel-update-private.pem
+openssl pkey -in ~/picarousel-update-keys/picarousel-update-private.pem -pubout -out ~/picarousel-update-keys/picarousel-update-public.pem
+```
+
+Transférer la clé publique au Pi par USB ou SSH, puis l'installer depuis son dossier sur le Pi.
+
+```sh
+sudo install -o root -g root -m 0644 picarousel-update-public.pem /etc/picarousel/update-public.pem
+```
+
+À chaque version, récupérer les sources sur la machine de préparation, créer le dossier avec `prepare-offline.sh`, puis signer ce dossier depuis la racine des sources.
+
+```sh
+python3 scripts/offline_update.py sign /mnt/usb/PiCarousel-offline \
+    ~/picarousel-update-keys/picarousel-update-private.pem /mnt/usb/PiCarousel-bookworm-arm64.picarousel-update
+```
+
+Nommer le fichier selon l'OS et l'architecture cibles. Le joindre à une version dans [GitHub Releases](https://github.com/ExecutiveBrice/PiCarousel/releases) ou le transmettre directement au téléphone. Les archives de code source générées par GitHub ne contiennent pas le paquet hors ligne.
 
 ## Diagnostic
 

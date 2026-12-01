@@ -28,4 +28,6 @@
 
 ## API et maintenance
 
+Sur le téléphone, télécharger le fichier signé `.picarousel-update` pendant qu'Internet est disponible. Rejoindre le Wi-Fi de PiCarousel, puis sélectionner le fichier dans **Paramètres → Mise à jour de PiCarousel** et choisir **Envoyer, installer et redémarrer**. Au retour du Wi-Fi, rouvrir les paramètres pour retrouver le résultat.
+
 La [documentation locale](http://192.168.4.1/docs) décrit les commandes. [Swagger UI](http://192.168.4.1/swagger) permet d’essayer l’API sans Internet. Les commandes de sauvegarde, restauration et diagnostic sont décrites dans le [guide d’installation](INSTALLATION.md).

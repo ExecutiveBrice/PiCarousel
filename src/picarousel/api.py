@@ -5,6 +5,8 @@ import sqlite3
 import time
 from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime
+from pathlib import Path as FilePath
+from tempfile import NamedTemporaryFile
 from typing import Annotated, Literal, TypeVar
 
 from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, WebSocket
@@ -16,12 +18,13 @@ from starlette.datastructures import UploadFile
 
 from picarousel.administration import HostnameInput, HotspotConfirmation, HotspotInput, HotspotStatus, SystemStatus
 from picarousel.catalog import MEDIA_TYPES, Catalog
-from picarousel.config import MAX_UPLOAD_FILES, Settings
+from picarousel.config import MAX_UPDATE_BYTES, MAX_UPLOAD_FILES, UPDATE_INBOX, Settings
 from picarousel.errors import DomainError
 from picarousel.media import MediaLibrary, Upload
 from picarousel.models import (
     ApiError, ClockInput, ClockStatus, Command, DeletedMedia, DiskUsage, DisplaySettings, Health, KioskAdvance, MediaDetails, OutputInput, PlayerState,
     PlaylistDetails, PlaylistInput, PlaylistSummary, PriorityInput, PublicPlaylist, ScreenReport, ScreenStatus, SystemDiagnostic,
+    UpdateStatus,
 )
 from picarousel.playback import media_item
 from picarousel.resilience import EARLIEST, LATEST, temperature
@@ -360,6 +363,69 @@ async def player_output(request: Request, output: OutputInput) -> PlayerState:
 def system_status(request: Request) -> SystemStatus:
     """Mesure l’état local du Raspberry Pi."""
     return request.app.state.system.status()
+
+
+@admin.get("/system/update", tags=["Système"])
+def update_status(request: Request) -> UpdateStatus:
+    """Consulte l'état de la mise à jour et du redémarrage du Raspberry Pi."""
+    return request.app.state.system.update_status()
+
+
+@admin.post(
+    "/system/update", status_code=202, tags=["Système"], max_body_size=MAX_UPDATE_BYTES,
+    responses=errors(400, 408, 409, 413, 415, 507),
+    openapi_extra={"requestBody": {"required": True, "content": {
+        "application/octet-stream": {"schema": {"type": "string", "format": "binary"}},
+    }}},
+)
+async def start_update(request: Request) -> UpdateStatus:
+    """Reçoit un paquet signé et lance sa validation et son installation hors ligne."""
+    state = request.app.state
+    state.system.ensure_management()
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise DomainError(415, "Envoyez un paquet PiCarousel en application/octet-stream.")
+    length = request.headers.get("content-length", "")
+    if not length.isascii() or not length.isdecimal() or len(length) > 12 or int(length) == 0:
+        raise DomainError(400, "La taille du paquet doit être indiquée.")
+    size = int(length)
+    if size > MAX_UPDATE_BYTES:
+        raise DomainError(413, "Le paquet ne peut pas dépasser 1 Gio.")
+    if state.upload_lock.locked():
+        raise DomainError(409, "Un autre transfert est en cours.")
+    async with state.upload_lock:
+        status = await run_in_threadpool(state.system.update_status)
+        if status.phase in {"verifying", "installing", "rebooting"}:
+            raise DomainError(409, "Une mise à jour est déjà en cours.")
+        if status.phase in {"unavailable", "unconfigured"}:
+            raise DomainError(503, "Installez le service et configurez la clé publique sur le Raspberry Pi.")
+        await run_in_threadpool(state.library.check_capacity, size * 2)
+        directory = state.catalog.data_dir
+        inbox = directory / UPDATE_INBOX
+        handle = NamedTemporaryFile(dir=directory, prefix=".picarousel-update-", delete=False)
+        temporary = FilePath(handle.name)
+        try:
+            received = 0
+            with handle:
+                async with asyncio.timeout(1800):
+                    async for chunk in request.stream():
+                        received += len(chunk)
+                        if received > size:
+                            raise DomainError(400, "La taille reçue dépasse la taille annoncée.")
+                        await run_in_threadpool(handle.write, chunk)
+            if received != size:
+                raise DomainError(400, "Transfert incomplet.")
+            temporary.replace(inbox)
+            try:
+                return await run_in_threadpool(state.system.start_update)
+            except DomainError:
+                inbox.unlink(missing_ok=True)
+                raise
+        except ClientDisconnect as error:
+            raise DomainError(400, "Transfert interrompu.") from error
+        except TimeoutError as error:
+            raise DomainError(408, "Délai de transfert du paquet dépassé.") from error
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 settings_router = APIRouter(prefix="/settings")

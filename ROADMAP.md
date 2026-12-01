@@ -28,6 +28,7 @@
 - [x] Contrôles du kiosque, état confirmé, volume et écran noir.
 - [x] Valeurs d’affichage par défaut et réglages système sur Pi configuré.
 - [x] PWA d'administration sur HTTPS local et écran de secours en cas de perte de connexion au Pi.
+- [x] Transfert d'un paquet signé depuis le téléphone, installation hors ligne et redémarrage depuis les paramètres.
 - [ ] Recette de l’administration dans les navigateurs mobiles du parc et validation du changement de hotspot sur Raspberry Pi.
 
 ## Réseau autonome

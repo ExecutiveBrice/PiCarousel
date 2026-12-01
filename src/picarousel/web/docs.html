@@ -76,6 +76,7 @@
             <h2>Raspberry Pi et paramètres</h2>
             <ul>
                 <li><code>GET /system/status</code> renvoie le nom de la machine, les métriques disponibles et les limites d’import.</li>
+                <li><code>POST /system/update</code> reçoit un paquet <code>.picarousel-update</code> signé en <code>application/octet-stream</code> avec <code>Content-Length</code>, limité à 1 Gio. La réponse <code>202</code> confirme le transfert. Le Pi vérifie la signature, installe le paquet hors ligne puis redémarre. <code>GET /system/update</code> donne l'avancement et l'étape d'échec éventuelle.</li>
                 <li><code>GET /settings/diagnostic</code> indique les pannes du catalogue, du stockage, de l’horloge, du kiosque et du hotspot.</li>
                 <li><code>GET /settings/clock</code> donne l’heure système et son état de confiance. <code>PUT /settings/clock</code> accepte un champ <code>datetime</code> ISO 8601 avec fuseau et désactive la synchronisation réseau. Lorsque l’heure est incertaine, seules les entrées sans dates sont diffusées.</li>
                 <li><code>GET /settings/display</code> et <code>PUT /settings/display</code> consultent et modifient l’orientation et les valeurs par défaut.</li>

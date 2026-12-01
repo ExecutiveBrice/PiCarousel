@@ -1,11 +1,12 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 
 from conftest import image_bytes
-from picarousel.administration import LocalSystem
+from picarousel.administration import BOOT_ID, UPDATE_PUBLIC_KEY, UPDATE_STATUS, LocalSystem
 from picarousel.app import create_app
-from picarousel.config import Settings
+from picarousel.config import UPDATE_INBOX, Settings
 
 
 def test_settings_update_default_and_output_expires(client, monkeypatch):
@@ -68,9 +69,56 @@ def test_hotspot_stages_only_ap_profile_and_does_not_expose_password(tmp_path, m
 
 def test_system_management_disabled_and_dashboard_headers(client):
     assert client.put("/api/v1/settings/hostname", json={"hostname": "pi-local"}).status_code == 503
+    assert client.get("/api/v1/system/update").json()["phase"] == "unavailable"
+    assert client.post("/api/v1/system/update").status_code == 503
     response = client.get("/")
     assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
     assert response.headers["cache-control"] == "no-store"
+
+
+def test_web_update_uses_fixed_unit_and_reports_reboot(tmp_path, monkeypatch):
+    calls = []
+    files = {}
+    active = "inactive"
+    digest = "a" * 64
+    payload = b"package"
+    inbox = tmp_path / UPDATE_INBOX
+
+    def run(*command):
+        calls.append(command)
+        if command[1] == "show":
+            return f"LoadState=loaded\nActiveState={active}"
+        assert inbox.read_bytes() == payload
+        return ""
+
+    monkeypatch.setattr(LocalSystem, "run", staticmethod(run))
+    monkeypatch.setattr("picarousel.administration.read_text", lambda path: files.get(path, ""))
+    with TestClient(create_app(Settings(data_dir=tmp_path, manage_system=True))) as client:
+        url = "/api/v1/system/update"
+        assert client.get(url).json()["phase"] == "unconfigured"
+        files[UPDATE_PUBLIC_KEY] = "test-key"
+        assert client.get(url).json()["phase"] == "idle"
+        assert client.post(url, headers={"Origin": "https://ailleurs.test"}).status_code == 403
+        assert client.post(url).status_code == 415
+        headers = {"Content-Type": "application/octet-stream"}
+        assert client.post(url, headers={**headers, "Content-Length": "100"}, content=payload).status_code == 400
+        assert not inbox.exists()
+        response = client.post(url, headers=headers, content=payload)
+        assert response.status_code == 202
+        assert response.json()["phase"] == "verifying"
+        assert calls[-1] == ("systemctl", "--no-ask-password", "start", "picarousel-update.service")
+        files[UPDATE_STATUS] = json.dumps({"phase": "installing", "package_digest": digest})
+        active = "active"
+        assert client.get(url).json()["phase"] == "installing"
+        assert client.post(url, headers=headers, content=payload).status_code == 409
+        active = "failed"
+        assert client.get(url).json()["error"] == "interrupted"
+        active = "inactive"
+        files[UPDATE_STATUS] = json.dumps({"phase": "rebooting", "package_digest": digest, "boot_id": "previous"})
+        files[BOOT_ID] = "previous"
+        assert client.get(url).json()["phase"] == "rebooting"
+        files[BOOT_ID] = "new"
+        assert client.get(url).json() == {"phase": "updated", "package_digest": digest, "error": None}
 
 
 def test_linux_dashboard_metrics_are_measured_without_external_services(tmp_path, monkeypatch):

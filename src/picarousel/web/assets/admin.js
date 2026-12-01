@@ -22,6 +22,11 @@ let hotspotStatus = null;
 let hotspotTimer;
 let hotspotRefreshing = false;
 let hotspotQR = null;
+let updateTimer;
+let updateRefreshing = false;
+let updatePending = false;
+let updateSending = false;
+let updateLastContact = 0;
 
 function el(tag, value = "", className = "") {
     const node = document.createElement(tag);
@@ -45,14 +50,16 @@ function problem(status, body) {
     return Object.assign(new Error(message), {status});
 }
 
-async function api(path, {method = "GET", data, blob = false} = {}) {
+async function api(path, {method = "GET", data, blob = false, file} = {}) {
     const request = new AbortController();
-    const timeout = setTimeout(() => request.abort(new DOMException("Délai dépassé.", "TimeoutError")), 12000);
+    const timeout = setTimeout(() => request.abort(new DOMException("Délai dépassé.", "TimeoutError")),
+        file ? 1812000 : 12000);
     try {
         const response = await fetch("/api/v1" + path, {
             method, cache: "no-store", signal: request.signal,
-            headers: data === undefined ? undefined : {"Content-Type": "application/json"},
-            body: data === undefined ? undefined : JSON.stringify(data),
+            headers: file ? {"Content-Type": "application/octet-stream"}
+                : data === undefined ? undefined : {"Content-Type": "application/json"},
+            body: file ?? (data === undefined ? undefined : JSON.stringify(data)),
         });
         if (!response.ok) {
             throw problem(response.status, await response.json().catch(() => null));
@@ -138,6 +145,7 @@ async function openTab(name) {
     tab = name;
     clearTimeout(refreshTimer);
     clearTimeout(hotspotTimer);
+    clearTimeout(updateTimer);
     if (name !== "settings") hideHotspotQR();
     for (const panel of selectAll(".tab-panel")) {
         panel.hidden = panel.id !== name;
@@ -160,7 +168,7 @@ async function openTab(name) {
         await loadMedia();
     }
     if (name === "settings") {
-        await loadSettings();
+        await Promise.all([loadSettings(), refreshUpdate()]);
     }
 }
 
@@ -684,6 +692,87 @@ function renderClock(clock) {
         : "Horloge non confirmée. Seuls les médias sans horaire sont diffusés.");
     $("system-clock").value = localTime(clock.datetime);
 }
+
+function renderUpdate(status) {
+    const messages = {
+        unavailable: "Disponible sur le Raspberry Pi après installation du service de mise à jour.",
+        unconfigured: "Configurez la clé publique des paquets sur le Raspberry Pi.",
+        idle: "Prêt à recevoir un paquet signé.",
+        verifying: "Vérification du paquet reçu…",
+        installing: "Sauvegarde et installation de la nouvelle version…",
+        rebooting: "Le Raspberry Pi redémarre. Reconnectez-vous à son Wi-Fi si nécessaire.",
+        updated: "Mise à jour installée et Raspberry Pi redémarré.",
+        current: "PiCarousel est déjà à jour.",
+    };
+    const failures = {
+        verify: "Paquet refusé. Vérifiez le fichier et sa signature.",
+        install: "Échec de l’installation. Consultez le journal de mise à jour sur le Pi.",
+        reboot: "Version installée. Le redémarrage a échoué. Renvoyez le même paquet pour réessayer.",
+        interrupted: "Mise à jour interrompue. Consultez le journal de mise à jour sur le Pi.",
+        space: "Espace disque insuffisant pour préparer la mise à jour. Libérez de l’espace sur le Raspberry Pi.",
+    };
+    updatePending = ["verifying", "installing", "rebooting"].includes(status.phase);
+    const message = messages[status.phase] ?? failures[status.error] ?? "Échec de la mise à jour.";
+    text("update-info", message);
+    $("update-start").disabled = updateSending || updatePending || ["unavailable", "unconfigured"].includes(status.phase);
+}
+
+function scheduleUpdate() {
+    clearTimeout(updateTimer);
+    if (updatePending && tab === "settings" && !document.hidden) {
+        updateTimer = setTimeout(refreshUpdate, 5000);
+    }
+}
+
+async function refreshUpdate() {
+    if (updateRefreshing || updateSending || tab !== "settings" || document.hidden) return;
+    updateRefreshing = true;
+    try {
+        const status = await api("/system/update");
+        updateLastContact = Date.now();
+        if (!updateSending) renderUpdate(status);
+    } catch {
+        if (updateSending) return;
+        updatePending = updatePending && Date.now() - updateLastContact < 600000;
+        text("update-info", updatePending
+            ? "Connexion interrompue. Le suivi reprendra dès que le Raspberry Pi sera joignable."
+            : "État de la mise à jour indisponible. Rouvrez les paramètres après reconnexion.");
+        $("update-start").disabled = true;
+    } finally {
+        updateRefreshing = false;
+        scheduleUpdate();
+    }
+}
+
+$("update-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = $("update-file").files[0];
+    if (updateSending || !file) return;
+    if (file.size > 1024 ** 3) {
+        feedback("Le paquet ne peut pas dépasser 1 Gio.", true);
+        return;
+    }
+    if (!window.confirm("Envoyer le paquet et redémarrer le Raspberry Pi après l’installation ? La diffusion sera interrompue.")) return;
+    updateSending = true;
+    $("update-start").disabled = true;
+    feedback();
+    text("update-info", "Envoi du paquet au Raspberry Pi…");
+    try {
+        renderUpdate(await api("/system/update", {method: "POST", file}));
+    } catch (error) {
+        onError(error);
+        updatePending = true;
+    } finally {
+        updateSending = false;
+        updateLastContact = Date.now();
+        scheduleUpdate();
+    }
+});
+
+document.addEventListener("visibilitychange", () => {
+    clearTimeout(updateTimer);
+    refreshUpdate();
+});
 
 bindForm("clock-form", async () => {
     const value = new Date($("system-clock").value);

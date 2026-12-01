@@ -9,7 +9,13 @@ from pydantic import BaseModel, SecretStr, StringConstraints, field_validator
 
 from picarousel.config import HOTSPOT_ADDRESS, Settings
 from picarousel.errors import DomainError
-from picarousel.models import InputModel
+from picarousel.models import InputModel, UpdateStatus
+
+
+UPDATE_UNIT = "picarousel-update.service"
+UPDATE_STATUS = "/var/lib/picarousel-update/status.json"
+UPDATE_PUBLIC_KEY = "/etc/picarousel/update-public.pem"
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
 
 
 class HostnameInput(InputModel):
@@ -140,6 +146,42 @@ class LocalSystem:
         self.ensure_management()
         self.run("hostnamectl", "--static", "set-hostname", hostname.lower())
         return HostnameInput(hostname=hostname.lower())
+
+    def update_status(self) -> UpdateStatus:
+        if not self.settings.manage_system:
+            return UpdateStatus(phase="unavailable")
+        try:
+            unit = dict(line.split("=", 1) for line in self.run(
+                "systemctl", "show", "--property=LoadState,ActiveState", UPDATE_UNIT,
+            ).splitlines())
+        except (DomainError, ValueError):
+            return UpdateStatus(phase="unavailable")
+        if unit.get("LoadState") != "loaded":
+            return UpdateStatus(phase="unavailable")
+        if not read_text(UPDATE_PUBLIC_KEY):
+            return UpdateStatus(phase="unconfigured")
+        active = unit.get("ActiveState") in {"activating", "active", "deactivating"}
+        try:
+            record = json.loads(read_text(UPDATE_STATUS) or "{}")
+            status = UpdateStatus.model_validate({"phase": "idle", **record})
+        except (TypeError, ValueError):
+            record = {}
+            status = UpdateStatus(phase="idle")
+        if status.phase == "rebooting":
+            boot_id = read_text(BOOT_ID)
+            if boot_id and record.get("boot_id") and record["boot_id"] != boot_id:
+                return UpdateStatus(phase="updated", package_digest=status.package_digest)
+        if active and status.phase not in {"verifying", "installing", "rebooting"}:
+            return UpdateStatus(phase="verifying")
+        if not active and (status.phase in {"verifying", "installing"}
+                           or (status.phase == "idle" and unit.get("ActiveState") == "failed")):
+            return UpdateStatus(phase="failed", package_digest=status.package_digest, error="interrupted")
+        return status
+
+    def start_update(self) -> UpdateStatus:
+        self.ensure_management()
+        self.run("systemctl", "--no-ask-password", "start", UPDATE_UNIT)
+        return UpdateStatus(phase="verifying")
 
     @staticmethod
     def hotspot_exchange(operation: str, **fields) -> dict:

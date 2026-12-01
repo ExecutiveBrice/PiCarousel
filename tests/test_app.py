@@ -135,7 +135,7 @@ def test_openapi_documents_rest_contract(client: TestClient):
         "/media/{media_id}/thumbnail", "/playlists", "/playlists/{playlist_id}",
         "/playlists/{playlist_id}/activate", "/player/state", "/player/commands/{command}",
         "/player/priority", "/player/output", "/kiosk/state", "/kiosk/advance", "/kiosk/report",
-        "/system/status", "/settings/display", "/settings/hostname", "/settings/hotspot",
+        "/system/status", "/system/update", "/settings/display", "/settings/hostname", "/settings/hotspot",
         "/settings/hotspot/confirm", "/settings/hotspot/qr/{kind}", "/settings/clock", "/settings/diagnostic",
     )}
     media_responses = paths["/api/v1/media/{media_id}"]["get"]["responses"]
@@ -148,6 +148,8 @@ def test_openapi_documents_rest_contract(client: TestClient):
     assert "security" not in upload
     assert "securitySchemes" not in response.json()["components"]
     assert "security" not in paths["/api/v1/playlist"]["get"]
+    assert "202" in paths["/api/v1/system/update"]["post"]["responses"]
+    assert "application/octet-stream" in paths["/api/v1/system/update"]["post"]["requestBody"]["content"]
 
 
 def test_v2_migration_preserves_player_foreign_keys_and_playlist_sequence(data_dir):

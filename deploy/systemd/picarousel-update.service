@@ -1,0 +1,9 @@
+[Unit]
+Description=Mise à jour hors ligne de PiCarousel
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 /opt/picarousel/bin/offline-update.py install
+StateDirectory=picarousel-update
+StateDirectoryMode=0755
+UMask=0022

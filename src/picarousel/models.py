@@ -193,6 +193,12 @@ class ClockStatus(BaseModel):
     trusted: bool
 
 
+class UpdateStatus(BaseModel):
+    phase: Literal["unavailable", "unconfigured", "idle", "verifying", "installing", "rebooting", "updated", "current", "failed"]
+    package_digest: str | None = None
+    error: Literal["verify", "install", "reboot", "interrupted", "space"] | None = None
+
+
 class SystemDiagnostic(BaseModel):
     catalog_ready: bool
     read_only: bool | None

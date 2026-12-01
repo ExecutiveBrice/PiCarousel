@@ -63,6 +63,37 @@ test("le tableau de bord se charge automatiquement", () => {
     assert.doesNotMatch(html, /id="(?:login-form|logout|keys-form)"/);
 });
 
+test("la mise à jour désactive le bouton jusqu'au retour du Pi", () => {
+    const h = harness();
+    const button = h.run('$("update-start")');
+    const info = h.run('$("update-info")');
+    h.run('renderUpdate({phase: "rebooting"})');
+    assert.equal(button.disabled, true);
+    assert.match(info.textContent, /redémarre/);
+    h.run('renderUpdate({phase: "updated"})');
+    assert.equal(button.disabled, false);
+    assert.match(info.textContent, /redémarré/);
+    h.run('renderUpdate({phase: "failed", error: "verify"})');
+    assert.match(info.textContent, /signature/);
+    h.run('renderUpdate({phase: "unconfigured"})');
+    assert.equal(button.disabled, true);
+});
+
+test("le fichier sélectionné est envoyé directement au Pi", async () => {
+    const h = harness();
+    const file = new Blob(["paquet signé"]);
+    h.context.packageFile = file;
+    h.context.fetch = async (url, options) => {
+        assert.equal(url, "/api/v1/system/update");
+        assert.equal(options.method, "POST");
+        assert.equal(options.headers["Content-Type"], "application/octet-stream");
+        assert.equal(options.body, file);
+        return {ok: true, status: 202, json: async () => ({phase: "verifying"})};
+    };
+    const result = await h.run('api("/system/update", {method: "POST", file: packageFile})');
+    assert.equal(result.phase, "verifying");
+});
+
 test("l’aperçu du QR Wi-Fi utilise directement la miniature", () => {
     const h = harness();
     const src = h.run(`(() => {
@@ -78,7 +109,8 @@ test("les ressources et le viewport de l’administration sont locaux", () => {
     const resources = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((match) => match[1]);
     assert.deepEqual(resources, ["/assets/icon.svg", "/assets/admin-icon-192.png",
         "/assets/admin.webmanifest", "/assets/admin.css", "/assets/admin.js", "/assets/admin-install.js"]);
-    assert.doesNotMatch(html, /(?:src|href)="https?:/);
+    assert.deepEqual([...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((match) => match[1]),
+        ["https://github.com/ExecutiveBrice/PiCarousel/releases"]);
     assert.deepEqual([...html.matchAll(/data-tab="(\w+)"/g)].map((match) => match[1]),
         ["dashboard", "library", "playlists", "remote", "settings"]);
 });

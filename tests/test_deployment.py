@@ -118,7 +118,7 @@ def local_deployment(tmp_path, monkeypatch):
     for name in (
         "APP", "CONFIG", "DATA", "BACKUPS", "KIOSK_HOME", "ACTIVE", "HOTSPOT", "HOTSPOT_DATA", "HOTSPOT_DNS",
         "ENV_FILE", "STATE", "LIGHTDM", "DISPLAY_ALIAS", "SLEEP", "VHOST", "SITE_LINK", "DEFAULT_SITE",
-        "SYSTEM_UNITS", "KIOSK_UNIT", "POLKIT", "NGINX_RESTART", "NM_RESTART",
+        "SYSTEM_UNITS", "KIOSK_UNIT", "POLKIT", "NGINX_RESTART", "NM_RESTART", "UPDATE_STATUS",
     ):
         monkeypatch.setattr(manage, name, tmp_path / str(getattr(manage, name)).lstrip("/"))
     monkeypatch.setattr(manage, "DESKTOPS", tuple(tmp_path / str(path).lstrip("/") for path in manage.DESKTOPS))
@@ -175,6 +175,7 @@ def test_update_reverts_configs_environment_and_data_on_failure(local_deployment
     assert manage.ENV_FILE.read_text() == "PICAROUSEL_API_KEY=ancienne\n"
     assert not (manage.BACKUPS / "pending-update").exists()
     assert ("systemctl", "start", manage.API) in commands
+    assert not (manage.SYSTEM_UNITS / "picarousel-update.service").exists()
     recovered, = manage.DATA.parent.glob("picarousel.previous-*")
     assert (recovered / "media" / "1.png").read_text() == "candidate failure"
 
@@ -191,6 +192,8 @@ def test_reinstall_preserves_media_without_generating_an_api_key(local_deploymen
     assert label(manage.DATA) == "original"
     assert "autologin-session=picarousel-wayland" in (manage.CONFIG / "lightdm.conf").read_text()
     assert "AllowSuspend=no" in manage.SLEEP.read_text()
+    assert (manage.SYSTEM_UNITS / "picarousel-update.service").is_file()
+    assert (manage.APP / "bin/offline-update.py").is_file()
 
 
 def test_offline_manifest_matches_host_and_rejects_unlisted_package(tmp_path):

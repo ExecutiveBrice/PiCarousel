@@ -46,6 +46,7 @@ API = "picarousel.service"
 SOCKET = "picarousel-hotspot.socket"
 RECOVERY = "picarousel-hotspot-recover.service"
 WATCH = "picarousel-hotspot-watch.timer"
+UPDATE_STATUS = Path("/var/lib/picarousel-update")
 LIGHTDM = Path("/etc/systemd/system/lightdm.service.d/90-picarousel.conf")
 DISPLAY_ALIAS = Path("/etc/systemd/system/display-manager.service")
 NGINX_RESTART = Path("/etc/systemd/system/nginx.service.d/90-picarousel.conf")
@@ -56,7 +57,7 @@ SITE_LINK = Path("/etc/nginx/sites-enabled/picarousel")
 DEFAULT_SITE = Path("/etc/nginx/sites-enabled/default")
 UNITS = ("picarousel.service", "picarousel-hotspot.socket",
          "picarousel-hotspot@.service", "picarousel-hotspot-recover.service",
-         "picarousel-hotspot-watch.service", WATCH)
+         "picarousel-hotspot-watch.service", WATCH, "picarousel-update.service")
 SYSTEM_UNITS = Path("/etc/systemd/system")
 KIOSK_UNIT = Path("/etc/systemd/user/picarousel-kiosk.service")
 POLKIT = Path("/etc/polkit-1/rules.d/49-picarousel-system.rules")
@@ -65,7 +66,7 @@ DESKTOPS = (
     Path("/usr/share/wayland-sessions/picarousel-wayland.desktop"),
 )
 PACKAGES = (
-    "python3-venv", "ca-certificates", "curl", "chromium", "nginx",
+    "python3-venv", "ca-certificates", "curl", "chromium", "nginx", "openssl",
     "network-manager", "dnsmasq-base", "ffmpeg", "qrencode", "polkitd",
     "lightdm", "lightdm-gtk-greeter", "libpam-systemd", "dbus-user-session",
     "labwc", "openbox", "xserver-xorg", "x11-xserver-utils",
@@ -157,6 +158,7 @@ def managed_files() -> list[Path]:
         *DESKTOPS, *(SYSTEM_UNITS / unit for unit in UNITS),
         CONFIG / "lightdm.conf", CONFIG / "labwc/autostart", CONFIG / "labwc/shutdown",
         APP / "bin/start-kiosk", APP / "bin/kiosk-session", APP / "bin/kiosk-watchdog.py", STATE,
+        APP / "bin/offline-update.py",
         *(APP / "kiosk" / filename for filename in ("player.html", "player.js", "site.css", "icon.svg")),
         SYSTEM_UNITS.parent / "journald.conf.d/90-picarousel.conf",
     ]
@@ -524,6 +526,7 @@ def install_or_update(args, target: dict) -> None:
         install_file(assets / "scripts/start-kiosk.sh", APP / "bin/start-kiosk", 0o755)
         install_file(assets / "scripts/kiosk-session.sh", APP / "bin/kiosk-session", 0o755)
         install_file(assets / "scripts/kiosk_watchdog.py", APP / "bin/kiosk-watchdog.py")
+        install_file(assets / "scripts/offline_update.py", APP / "bin/offline-update.py")
         install_kiosk_assets(candidate)
         install_file(assets / "deploy/nginx/picarousel.conf", VHOST)
         disable_default = DEFAULT_SITE.is_symlink() and DEFAULT_SITE.resolve() == Path("/etc/nginx/sites-available/default")
@@ -550,6 +553,7 @@ def install_or_update(args, target: dict) -> None:
         run("systemctl", "enable", API, "nginx.service")
         run("systemctl", "set-default", "graphical.target")
         json_write(STATE, {"graphics": mode, "interface": interface,
+                           "package_digest": getattr(args, "package_digest", None),
                            "boot_target": before.get("boot_target", runtime["boot_target"]),
                            "default_site_removed": disable_default or before.get("default_site_removed", False),
                            "display_alias_owned": alias_owned or before.get("display_alias_owned", False)})
@@ -722,7 +726,7 @@ def uninstall(purge_data: bool) -> None:
     STATE.unlink(missing_ok=True)
     (BACKUPS / "last-update").unlink(missing_ok=True)
     ACTIVE.unlink(missing_ok=True)
-    for path in (APP / "releases", CONFIG / "enrollment"):
+    for path in (APP / "releases", CONFIG / "enrollment", UPDATE_STATUS):
         if path.exists():
             shutil.rmtree(path)
     if purge_data:
@@ -767,6 +771,12 @@ def diagnostic() -> None:
         print("SQLite : base absente ou contrôle en échec.")
 
 
+def package_digest(value: str) -> str:
+    if not re.fullmatch(r"[a-f0-9]{64}", value):
+        raise argparse.ArgumentTypeError("Empreinte de paquet invalide.")
+    return value
+
+
 def parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -778,6 +788,7 @@ def parser() -> argparse.ArgumentParser:
         options.add_argument("--graphics", choices=("auto", "wayland", "x11"), default="auto")
         if action == "update":
             options.add_argument("--rollback", action="store_true")
+            options.add_argument("--package-digest", type=package_digest, help=argparse.SUPPRESS)
     sub.add_parser("uninstall").add_argument("--purge-data", action="store_true")
     sub.add_parser("backup").add_argument("destination", type=lambda value: Path(value).absolute(), nargs="?")
     sub.add_parser("restore").add_argument("archive", type=lambda value: Path(value).resolve())
