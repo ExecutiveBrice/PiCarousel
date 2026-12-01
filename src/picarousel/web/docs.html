@@ -90,7 +90,7 @@
             <h2>Notifications WebSocket</h2>
             <p>Connectez un client capable d’envoyer <code>X-API-Key</code> à <code>ws://192.168.4.1/api/v1/events</code>. Le serveur envoie <code>{"type":"ready"}</code> après connexion et <code>{"type":"changed"}</code> après validation des modifications. Relisez les ressources REST au signal <code>ready</code> ou <code>changed</code>. Les signaux rapprochés peuvent être regroupés.</p>
             <p>Le navigateur du kiosque utilise <code>GET /kiosk/state</code>, <code>POST /kiosk/advance</code>, <code>POST /kiosk/report</code> et le WebSocket <code>/kiosk/events</code> depuis la boucle locale du Pi. <code>GET /player/state</code> renvoie le dernier état confirmé à l’écran dans <code>displayed</code> lorsqu’il est disponible.</p>
-            <p><code>GET /kiosk/wifi-qr</code> sert le QR PNG de connexion au Wi-Fi au kiosque local. Le kiosque l’affiche lorsque le carrousel est vide.</p>
+            <p>Le QR Wi-Fi figure dans la médiathèque et dans les playlists qui le diffusent. Les objets médias l’identifient avec <code>wifi_qr</code>. La playlist publique l’exclut et le téléchargement de l’image ou de sa miniature exige la clé principale ou la boucle locale.</p>
         </section>
     </main>
 </body>

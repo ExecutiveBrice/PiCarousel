@@ -38,6 +38,7 @@ T = TypeVar("T")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 PLAYLIST_BODY_BYTES = 512 * 1024
 PLAYER_BODY_BYTES = 4096
+PRIVATE_MEDIA_HEADERS = {"Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-origin"}
 
 
 def errors(*codes: int) -> dict:
@@ -139,6 +140,12 @@ def file_responses(mime_types) -> dict:
     }
 
 
+def can_read_media(request: Request, media: sqlite3.Row) -> bool:
+    return not media["wifi_qr"] or is_local_kiosk(request) or authorized(
+        request.app.state.settings, request.headers.get("X-API-Key"),
+    )
+
+
 @public_files.get(
     "/media/{media_id}", response_class=FileResponse, tags=["Lecture publique"],
     responses=file_responses(MEDIA_TYPES.values()),
@@ -146,15 +153,15 @@ def file_responses(mime_types) -> dict:
 def media_content(
     media_id: ResourceId, request: Request,
 ) -> FileResponse:
-    """Récupère un média local. L’en-tête HTTP Range est pris en charge."""
+    """Récupère un média local avec prise en charge de Range. Le QR Wi-Fi exige la clé principale ou le kiosque local."""
     catalog: Catalog = request.app.state.catalog
     media = catalog.get_media(media_id)
-    if media is not None:
+    if media is not None and can_read_media(request, media):
         path = catalog.media_path(media_id, media["format"])
         if catalog.is_regular_file(path):
             return FileResponse(path, media_type=MEDIA_TYPES[media["format"]],
                                 headers={"X-Content-Type-Options": "nosniff",
-                                         "Cache-Control": "private, max-age=300"})
+                                         **(PRIVATE_MEDIA_HEADERS if media["wifi_qr"] else {"Cache-Control": "private, max-age=300"})})
     raise DomainError(404, "Média introuvable.")
 
 
@@ -163,11 +170,15 @@ def media_content(
     responses=file_responses(["image/jpeg"]),
 )
 def media_thumbnail(media_id: ResourceId, request: Request) -> FileResponse:
-    """Récupère la miniature JPEG d’un média importé."""
+    """Récupère la miniature JPEG. Celle du QR Wi-Fi exige la clé principale ou le kiosque local."""
     catalog: Catalog = request.app.state.catalog
     path = catalog.thumbnail_path(media_id)
-    if catalog.get_media(media_id) is not None and catalog.is_regular_file(path):
-        return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"})
+    media = catalog.get_media(media_id)
+    if media is not None and can_read_media(request, media) and catalog.is_regular_file(path):
+        headers = {"X-Content-Type-Options": "nosniff"}
+        if media["wifi_qr"]:
+            headers.update(PRIVATE_MEDIA_HEADERS)
+        return FileResponse(path, media_type="image/jpeg", headers=headers)
     raise DomainError(404, "Miniature introuvable.")
 
 
@@ -466,9 +477,15 @@ def put_hotspot(request: Request, options: HotspotInput) -> HotspotStatus:
 
 
 @owner.post("/hotspot/confirm", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
-def confirm_hotspot(request: Request, confirmation: HotspotConfirmation) -> HotspotStatus:
+async def confirm_hotspot(request: Request, confirmation: HotspotConfirmation) -> HotspotStatus:
     """Confirme l’essai du hotspot après reconnexion."""
-    return request.app.state.system.confirm_hotspot(confirmation.trial_id)
+    state = request.app.state
+    result = await run_in_threadpool(state.system.confirm_hotspot, confirmation.trial_id)
+    async with state.upload_lock:
+        if await run_in_threadpool(state.sync_wifi_qr):
+            await run_in_threadpool(state.fallback.publish)
+            state.events.changed()
+    return result
 
 
 @owner.get("/hotspot/qr/{kind}", tags=["Paramètres"], responses={
@@ -510,18 +527,6 @@ def kiosk_state(request: Request, response: Response) -> PlayerState:
     """Retourne l’état au kiosque tournant sur le Raspberry Pi."""
     response.headers["Cache-Control"] = "no-store"
     return request.app.state.playback.state()
-
-
-@kiosk.get("/wifi-qr", tags=["Kiosque"], response_class=Response, responses={
-    200: {"description": "QR code PNG", "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
-    **errors(404, 409),
-})
-def kiosk_wifi_qr(request: Request) -> Response:
-    """Affiche le QR de connexion Wi-Fi sur le kiosque local."""
-    return Response(request.app.state.system.hotspot_qr("wifi"), media_type="image/png", headers={
-        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
-        "Cross-Origin-Resource-Policy": "same-origin",
-    })
 
 
 @kiosk.post("/advance", tags=["Kiosque"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413, 507))

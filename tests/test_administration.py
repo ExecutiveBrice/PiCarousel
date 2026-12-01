@@ -75,10 +75,10 @@ def test_hotspot_stages_only_ap_profile_and_does_not_expose_password(tmp_path, a
         })
         assert response.status_code == 200 and "mot-de-passe-test" not in response.text
         assert response.json()["trial_id"] == "0" * 16
-        assert calls == [("configure", {"ssid": "Écran invité", "password": "mot-de-passe-test"})]
+        assert calls == [("confirmed-credentials", {}), ("configure", {"ssid": "Écran invité", "password": "mot-de-passe-test"})]
         confirmed = client.post("/api/v1/settings/hotspot/confirm", headers=auth, json={"trial_id": "0" * 16})
         assert confirmed.status_code == 200
-        assert calls[-1] == ("confirm", {"trial_id": "0" * 16})
+        assert calls[-2:] == [("confirm", {"trial_id": "0" * 16}), ("confirmed-credentials", {})]
         renamed = client.put("/api/v1/settings/hostname", headers=auth, json={"hostname": "PICA-TEST"})
         assert renamed.json() == {"hostname": "pica-test"}
 

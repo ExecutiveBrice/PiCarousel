@@ -232,10 +232,19 @@ class LocalSystem:
         if kind == "admin":
             payload = f"http://{HOTSPOT_ADDRESS}/"
         else:
-            result = self.hotspot_exchange("credentials")
-            if not result.get("password") or not result.get("ssid"):
+            payload = self.wifi_connection_payload()
+            if payload is None:
                 raise DomainError(404, "Le point d’accès doit d’abord être installé.")
-            payload = wifi_payload(result["ssid"], result["password"])
+        return self.encode_qr(payload)
+
+    def wifi_connection_payload(self, *, confirmed: bool = False) -> str | None:
+        result = self.hotspot_exchange("confirmed-credentials" if confirmed else "credentials")
+        if result.get("password") and result.get("ssid"):
+            return wifi_payload(result["ssid"], result["password"])
+        return None
+
+    @staticmethod
+    def encode_qr(payload: str) -> bytes:
         try:
             return subprocess.run(
                 ["qrencode", "-t", "PNG", "-m", "4", "-s", "6", "-o", "-"],

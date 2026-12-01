@@ -27,13 +27,14 @@
 - [x] Composition de playlists, programmation et sélection de la playlist active.
 - [x] Contrôles du kiosque, état confirmé, volume et écran noir.
 - [x] Valeurs d’affichage par défaut, clés d’intégration et réglages système sur Pi configuré.
+- [x] PWA d'administration sur HTTPS local et écran de secours en cas de perte de connexion au Pi.
 - [ ] Recette de l’administration dans les navigateurs mobiles du parc et validation du changement de hotspot sur Raspberry Pi.
 
 ## Réseau autonome
 
 - [x] Profil NetworkManager dédié, DHCP local, WPA2, mot de passe aléatoire et démarrage automatique.
 - [x] État du hotspot, QR codes locaux et essai de configuration avec confirmation et retour arrière.
-- [x] QR de connexion Wi-Fi sur l’écran HDMI lorsque le carrousel attend ses médias.
+- [x] QR de connexion Wi-Fi ajouté à la playlist active et géré dans la médiathèque.
 - [x] Tests de commandes système simulées et procédure de recette réseau physique.
 
 ## Robustesse en exploitation

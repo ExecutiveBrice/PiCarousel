@@ -1,6 +1,6 @@
 [Unit]
 Description=API locale PiCarousel
-After=local-fs.target
+After=local-fs.target picarousel-hotspot.socket picarousel-hotspot-recover.service
 
 [Service]
 Type=exec

@@ -86,6 +86,35 @@ function onError(error) {
     }
 }
 
+async function setPreview(image, source, wifiQr = false) {
+    image.dataset.source = source ?? "";
+    if (!source) {
+        image.removeAttribute("src");
+        return;
+    }
+    if (!wifiQr) {
+        image.src = source;
+        return;
+    }
+    image.removeAttribute("src");
+    const connection = session;
+    try {
+        const content = await api(source.slice("/api/v1".length), {blob: true, connection});
+        if (session !== connection || image.dataset.source !== source || !image.isConnected) return;
+        const url = URL.createObjectURL(content);
+        image.src = url;
+        try {
+            await image.decode();
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    } catch {
+        if (session === connection && image.dataset.source === source && image.isConnected) {
+            image.dispatchEvent(new Event("error"));
+        }
+    }
+}
+
 function button(label, handler, className = "secondary") {
     const node = el("button", label, className);
     node.type = "button";
@@ -132,7 +161,7 @@ function logout(message = "") {
     playlists = [];
     draft = null;
     playerState = null;
-    $("current-preview").removeAttribute("src");
+    setPreview($("current-preview"), null);
     volumeDirty = false;
     $("workspace").hidden = true;
     $("logout").hidden = true;
@@ -332,11 +361,7 @@ function renderPlayer(state) {
     const source = (screen?.blackout ?? state.blackout) ? null
         : item?.thumbnail_url ?? (media?.kind === "image" ? media.url : null);
     const img = $("current-preview");
-    if (source && img.getAttribute("src") !== source) {
-        img.src = source;
-    } else if (!source) {
-        img.removeAttribute("src");
-    }
+    if (img.dataset.source !== (source ?? "")) setPreview(img, source, item?.wifi_qr ?? media?.wifi_qr);
     img.hidden = !source;
     $("preview-placeholder").hidden = Boolean(source);
 }
@@ -393,11 +418,11 @@ function renderLibrary() {
             const image = el("img");
             image.alt = "";
             image.loading = "lazy";
-            image.src = item.thumbnail_url;
             image.addEventListener("error", () => {
                 preview.textContent = "Aucun aperçu";
             }, {once: true});
             preview.replaceChildren(image);
+            setPreview(image, item.thumbnail_url, item.wifi_qr);
         }
         const body = el("div", "", "panel-body");
         const actions = el("div", "", "actions");

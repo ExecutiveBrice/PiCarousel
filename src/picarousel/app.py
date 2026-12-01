@@ -46,9 +46,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.system = LocalSystem(settings)
             app.state.screen_report = None
 
+            def sync_wifi_qr() -> bool:
+                system = app.state.system
+                try:
+                    payload = system.wifi_connection_payload(confirmed=True)
+                except DomainError:
+                    return False
+                try:
+                    return payload is not None and app.state.library.sync_wifi_qr(
+                        payload, system.encode_qr, app.state.playback,
+                    )
+                except (DomainError, OSError, sqlite3.Error):
+                    logger.warning("Le QR Wi-Fi du carrousel n’a pas pu être synchronisé.")
+                    return False
+
+            app.state.sync_wifi_qr = sync_wifi_qr
+
             def initialize() -> bool:
                 try:
                     catalog.initialize()
+                    sync_wifi_qr()
                     app.state.fallback.publish()
                 except (OSError, sqlite3.Error) as error:
                     logger.warning("Catalogue indisponible au démarrage (%s).", error)
@@ -135,6 +152,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def admin() -> FileResponse:
         return page("admin.html", directives="img-src 'self' blob:")
+
+    @app.get("/admin-worker.js", include_in_schema=False)
+    def admin_worker() -> FileResponse:
+        return FileResponse(WEB_DIR / "admin-worker.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+    @app.get("/admin-offline", include_in_schema=False)
+    def admin_offline() -> FileResponse:
+        return page("admin-offline.html")
 
     @app.get("/player", include_in_schema=False)
     def player() -> FileResponse:

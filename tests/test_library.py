@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from conftest import TEST_KEY, image_bytes
+from picarousel.administration import LocalSystem
 from picarousel.app import create_app
 from picarousel.catalog import Catalog
 from picarousel.config import Settings
@@ -21,6 +22,63 @@ from picarousel.media import MediaLibrary, Upload
 
 def upload(client, auth, filename, content, claimed_type="application/octet-stream"):
     return client.post("/api/v1/media", headers=auth, files=[("files", (filename, content, claimed_type))])
+
+
+def test_wifi_qr_uses_the_library_and_keeps_playlist_settings_when_replaced(data_dir, auth, monkeypatch):
+    credentials = {"ssid": "PiCarousel", "password": "ancienne-cle-wifi"}
+    old_image = image_bytes(color="red")
+    new_image = image_bytes(color="blue")
+    payloads = []
+
+    def exchange(operation, **fields):
+        if operation == "confirm":
+            credentials["password"] = "nouvelle-cle-wifi"
+        return credentials.copy()
+
+    def encode(payload):
+        payloads.append(payload)
+        return old_image if "ancienne" in payload else new_image
+
+    monkeypatch.setattr(LocalSystem, "hotspot_exchange", staticmethod(exchange))
+    monkeypatch.setattr(LocalSystem, "encode_qr", staticmethod(encode))
+    settings = Settings(data_dir=data_dir, api_key=TEST_KEY)
+    with TestClient(create_app(settings)) as client:
+        qr, = client.get("/api/v1/media", headers=auth).json()
+        assert qr["wifi_qr"] and qr["kind"] == "image"
+        assert client.get(qr["url"], headers=auth).content == old_image
+        assert client.get(qr["thumbnail_url"], headers=auth).status_code == 200
+        assert client.get(qr["url"]).status_code == 404
+        assert client.get(qr["thumbnail_url"]).status_code == 404
+        assert client.get("/api/v1/playlist").json() == {"items": []}
+        assert client.app.state.playback.state().media.id == qr["id"]
+
+        photo, = upload(client, auth, "Affiche.png", image_bytes(color="green")).json()
+        playlist = {"name": "Par défaut", "items": [
+            {"media_id": photo["id"]}, {"media_id": qr["id"], "duration_seconds": 15, "enabled": False},
+        ]}
+        assert client.put("/api/v1/playlists/1", headers=auth, json=playlist).status_code == 200
+        confirmed = client.post("/api/v1/settings/hotspot/confirm", headers=auth, json={"trial_id": "0" * 16})
+        assert confirmed.status_code == 200
+        current_photo, current_qr = client.get("/api/v1/media", headers=auth).json()
+        assert current_photo == photo and current_qr["id"] != qr["id"]
+        assert client.get(current_qr["url"], headers=auth).content == new_image
+        assert client.get(qr["url"], headers=auth).status_code == 404
+        items = client.get("/api/v1/playlists/1", headers=auth).json()["items"]
+        assert [item["media_id"] for item in items] == [photo["id"], current_qr["id"]]
+        assert (items[1]["duration_seconds"], items[1]["enabled"]) == (15, False)
+
+        playlist["items"].pop()
+        assert client.put("/api/v1/playlists/1", headers=auth, json=playlist).status_code == 200
+        assert client.delete(current_qr["url"], headers=auth).status_code == 204
+
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/v1/media", headers=auth).json() == [photo]
+    credentials["password"] = "cle-reinitialisee"
+    with TestClient(create_app(settings)) as client:
+        items = client.get("/api/v1/playlists/1", headers=auth).json()["items"]
+        _, regenerated = client.get("/api/v1/media", headers=auth).json()
+        assert regenerated["wifi_qr"] and items[1]["media_id"] == regenerated["id"]
+    assert len(payloads) == 3
 
 
 @pytest.mark.parametrize(("format", "extension"), [("JPEG", "jpg"), ("PNG", "png"), ("WEBP", "webp"), ("GIF", "gif")])
@@ -256,5 +314,25 @@ def test_migration_retains_v1_order_urls_and_deduplication(data_dir, auth):
         assert client.get("/api/v1/media/4").status_code == 404
         assert upload(client, auth, "new.png", image_bytes()).json()[0]["id"] > 7
     with closing(sqlite3.connect(data_dir / "catalog.sqlite3")) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_v5_migration_keeps_existing_media_public(data_dir):
+    from picarousel.catalog import ADMIN_SCHEMA, SCHEMA
+
+    catalog = Catalog(data_dir)
+    catalog.prepare_directories()
+    with closing(sqlite3.connect(catalog.database_path)) as connection, connection:
+        for statement in (*SCHEMA, *ADMIN_SCHEMA):
+            connection.execute(statement)
+        connection.execute("ALTER TABLE playlists ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 0")
+        connection.execute("INSERT INTO media (id, name, format) VALUES (9, 'Affiche', 'png')")
+        connection.execute("INSERT INTO playlist_items (playlist_id, media_id, position, enabled) VALUES (1, 9, 0, 1)")
+        connection.execute("PRAGMA user_version = 5")
+    image = image_bytes()
+    catalog.media_path(9, "png").write_bytes(image)
+    with TestClient(create_app(Settings(data_dir=data_dir))) as client:
+        item, = client.get("/api/v1/playlist").json()["items"]
+        assert item["id"] == 9 and not item["wifi_qr"]
+        assert client.get(item["url"]).content == image

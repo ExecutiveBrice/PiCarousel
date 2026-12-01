@@ -19,7 +19,7 @@ def media_item(row: sqlite3.Row) -> MediaItem:
     return MediaItem(
         id=row["id"], name=row["name"],
         kind="image" if MEDIA_TYPES[row["format"]].startswith("image/") else "video",
-        url=f"/api/v1/media/{row['id']}",
+        url=f"/api/v1/media/{row['id']}", wifi_qr=bool(row["wifi_qr"]),
     )
 
 
@@ -132,7 +132,35 @@ class Playback:
 
     def public_playlist(self) -> list[MediaItem]:
         with self.lock, self.catalog.read() as connection:
-            return [media_item(entry) for entry in self._session(connection).entries]
+            return [media_item(entry) for entry in self._session(connection).entries if not entry["wifi_qr"]]
+
+    def replace_wifi_qr(self, connection: sqlite3.Connection, old_id: int | None, new_id: int) -> None:
+        session = self._session(connection)
+        row = session.row
+        active_id = row["playlist_id"]
+        if old_id is not None:
+            current = session.current()
+            displayed = row["priority_id"] if row["priority_id"] is not None else (current["id"] if current else None)
+            connection.execute("UPDATE playlist_items SET media_id = ? WHERE media_id = ?", (new_id, old_id))
+            if old_id in (row["cursor"], row["priority_id"], displayed):
+                if row["cursor"] == old_id:
+                    row["cursor"] = new_id
+                if row["priority_id"] == old_id:
+                    row["priority_id"] = new_id
+                if displayed == old_id:
+                    row["command_revision"] += 1
+                row["revision"] += 1
+                session.save(connection)
+        connection.execute("""
+            INSERT INTO playlist_items (playlist_id, media_id, position, enabled)
+            SELECT ?, ?, COALESCE(MAX(position) + 1, 0), 1
+            FROM playlist_items WHERE playlist_id = ?
+            HAVING COUNT(*) < 1000 AND COUNT(*) FILTER (WHERE media_id = ?) = 0
+        """, (active_id, new_id, active_id, new_id))
+        connection.execute("""
+            UPDATE playlists SET edit_revision = edit_revision + 1
+            WHERE id IN (SELECT playlist_id FROM playlist_items WHERE media_id = ?)
+        """, (new_id,))
 
     def _snapshot(self, connection: sqlite3.Connection, session: Session) -> PlayerState:
         row = session.row

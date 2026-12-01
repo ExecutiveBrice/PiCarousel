@@ -20,12 +20,35 @@ L’environnement Python actif est accessible à `/opt/picarousel/.venv`. L’AP
 
 ### Première connexion
 
-1. Scanner le QR code affiché sur l’écran HDMI tant que le carrousel est vide, puis confirmer la connexion au réseau **PiCarousel** sur le téléphone. Chaque Pi génère un mot de passe aléatoire de 32 caractères. Pour une connexion manuelle, consulter les identifiants en service sur la console avec `sudo /usr/libexec/picarousel-hotspot credentials`.
+1. Scanner le QR code de l’image **Connexion Wi-Fi** affichée sur l’écran HDMI, puis confirmer la connexion au réseau **PiCarousel** sur le téléphone. Chaque Pi génère un mot de passe aléatoire de 32 caractères. Pour une connexion manuelle, consulter les identifiants en service sur la console avec `sudo /usr/libexec/picarousel-hotspot credentials`.
 2. Ouvrir [l’administration](http://192.168.4.1/) et saisir la clé API disponible dans `/etc/picarousel/picarousel.env` avec les droits root.
 3. Les QR codes initiaux se trouvent sous `/etc/picarousel/enrollment/`, en mode privé. `wifi.png` contient le mot de passe Wi-Fi. `admin.png` contient uniquement l’URL. Après une modification Wi-Fi, utiliser les QR codes à jour dans l’administration.
 4. Redémarrer le Pi et vérifier la session kiosque. [Recette réseau sur Raspberry Pi](NETWORK_VALIDATION.md)
 
 Une relance de l’installation conserve le catalogue, les médias, les clés et le mot de passe Wi-Fi configuré. L’ancien mot de passe fixe est remplacé automatiquement par un mot de passe aléatoire. Les appareils qui l’avaient enregistré doivent oublier le réseau, puis scanner le QR code ou saisir le nouveau mot de passe. Si des fichiers de médias existent sans catalogue, le script demande de restaurer un catalogue avant le démarrage. Les fichiers trouvés sans référence pendant la récupération du catalogue sont conservés dans `/var/lib/picarousel/.recovered/` pour examen. Le dossier contient des fichiers qui ne figurent pas dans la médiathèque.
+
+### Activer l'installation de la PWA sur le hotspot
+
+L'installation de la PWA sur un téléphone exige un accès HTTPS dont le certificat est reconnu par le téléphone. Le hotspot et l'application restent autonomes, même sans Internet.
+
+1. Obtenir un certificat TLS contenant `192.168.4.1` comme adresse IP dans le champ SAN. Avec [mkcert](https://github.com/FiloSottile/mkcert#readme) sur un poste de confiance, exécuter `mkcert -cert-file picarousel.pem -key-file picarousel-key.pem 192.168.4.1`. Relever le dossier de l'autorité locale avec `mkcert -CAROOT`.
+2. Installer le certificat public de cette autorité (`rootCA.pem`) sur les appareils de gestion. Sur iPhone ou iPad, activer ensuite la confiance totale dans les réglages de confiance des certificats. Conserver la clé privée de l'autorité (`rootCA-key.pem`) sur le poste qui émet les certificats.
+3. Transférer `picarousel.pem` et `picarousel-key.pem` sur le Pi par un canal de confiance. Depuis le répertoire où ils se trouvent, exécuter ces commandes sur le Pi après l'installation ou la mise à jour de PiCarousel.
+
+```sh
+sudo install -d -m 0700 /etc/picarousel/nginx-https
+sudo install -m 0644 picarousel.pem /etc/picarousel/nginx-https/
+sudo install -m 0600 picarousel-key.pem /etc/picarousel/nginx-https/
+sudo tee /etc/picarousel/nginx-https/tls.conf >/dev/null <<'EOF'
+listen 443 ssl;
+ssl_protocols TLSv1.2 TLSv1.3;
+ssl_certificate /etc/picarousel/nginx-https/picarousel.pem;
+ssl_certificate_key /etc/picarousel/nginx-https/picarousel-key.pem;
+EOF
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+4. Depuis un appareil connecté au Wi-Fi de PiCarousel, vérifier que [l'adresse HTTPS](https://192.168.4.1/) s'ouvre sans alerte de certificat, puis [installer l'application](USER_GUIDE.md#installer-lapplication). Les QR codes d'administration continuent d'ouvrir l'adresse HTTP. Pour retirer l'écoute HTTPS, retirer `tls.conf`, puis vérifier et recharger Nginx.
 
 ### Réinitialiser le mot de passe Wi-Fi
 
@@ -35,7 +58,7 @@ Exécuter cette commande depuis la console du Pi pour générer un nouveau mot d
 sudo /usr/libexec/picarousel-hotspot reset-password
 ```
 
-Le hotspot redémarre et déconnecte les appareils. Sur le téléphone, oublier le réseau enregistré puis le rejoindre avec le nouveau QR code ou les identifiants de la console.
+Le hotspot redémarre et déconnecte les appareils. Au redémarrage du service PiCarousel, le carrousel remplace l’image **Connexion Wi-Fi** en conservant ses réglages dans les playlists. Si elle a été retirée de la playlist active, la nouvelle image est ajoutée à la fin, dans la limite de 1 000 entrées. Sur le téléphone, oublier le réseau enregistré puis le rejoindre avec le nouveau QR code ou les identifiants de la console.
 
 Sur une ancienne installation où Nginx et le hotspot utilisaient `10.42.0.0/24`, réaliser la migration depuis la console. L’ancien profil reste disponible tant que vous ne désactivez pas son démarrage automatique.
 
@@ -66,7 +89,7 @@ sudo ./scripts/backup.sh /mnt/usb/picarousel.tar.gz
 sudo ./scripts/restore.sh /mnt/usb/picarousel.tar.gz
 ```
 
-La sauvegarde arrête l’API le temps de copier la médiathèque. Elle contient une copie SQLite cohérente, les originaux et les miniatures. Par défaut, l’archive est créée sous `/var/backups/picarousel` avec des permissions privées. Sur un support USB, les permissions effectives dépendent du système de fichiers et de son montage. La clé principale et les réglages NetworkManager sont des secrets système séparés, à sauvegarder séparément si nécessaire. L’archive contient les empreintes des clés d’intégration si elles existent dans SQLite.
+La sauvegarde arrête l’API le temps de copier la médiathèque. Elle contient une copie SQLite cohérente, les originaux et les miniatures, y compris le QR Wi-Fi s’il figure dans la médiathèque. Par défaut, l’archive est créée sous `/var/backups/picarousel` avec des permissions privées. Sur un support USB, les permissions effectives dépendent du système de fichiers et de son montage. La clé principale et la configuration NetworkManager sont à sauvegarder séparément si nécessaire. L’archive contient les empreintes des clés d’intégration si elles existent dans SQLite.
 
 La restauration contrôle le contenu de l’archive et la base, puis synchronise les fichiers et leurs répertoires avant d’activer les données. Les anciennes données restent disponibles dans un dossier daté. Si la vérification de l’API échoue, l’arborescence précédente revient en service.
 

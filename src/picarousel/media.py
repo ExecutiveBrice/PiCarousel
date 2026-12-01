@@ -7,7 +7,9 @@ import shutil
 import sqlite3
 import struct
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
@@ -17,6 +19,7 @@ from PIL import Image, ImageOps
 from picarousel.catalog import Catalog
 from picarousel.config import Settings
 from picarousel.errors import DomainError
+from picarousel.playback import Playback
 
 
 logger = logging.getLogger(__name__)
@@ -166,6 +169,20 @@ class MediaLibrary:
                 raise DomainError(507, "Espace disque insuffisant.") from error
             raise
 
+    def sync_wifi_qr(self, payload: str, encode: Callable[[str], bytes], playback: Playback) -> bool:
+        digest = hashlib.sha256(payload.encode()).hexdigest()
+        with self.catalog.read() as connection:
+            previous = connection.execute("SELECT digest FROM wifi_enrollment WHERE id = 1").fetchone()
+        if previous is not None and previous["digest"] == digest:
+            return False
+        image = encode(payload)
+        self.check_capacity(len(image))
+        with TemporaryDirectory(prefix="import-", dir=self.catalog.staging_dir) as directory:
+            qr = self._prepare(Upload("Connexion Wi-Fi.png", BytesIO(image), len(image)),
+                               Path(directory), 0, self.settings.max_batch_bytes)
+            with playback.lock:
+                return bool(self._publish([qr], (digest, playback)))
+
     def _prepare(self, upload: Upload, directory: Path, index: int, remaining: int) -> PreparedMedia:
         source, thumbnail = directory / f"{index}.part", directory / f"{index}.jpg"
         digest = hashlib.sha256()
@@ -197,23 +214,43 @@ class MediaLibrary:
         return PreparedMedia(name or f"media.{file_format}", file_format, digest.hexdigest(),
                              size, codec, source, thumbnail)
 
-    def _publish(self, files: list[PreparedMedia]) -> list[sqlite3.Row]:
+    def _publish(self, files: list[PreparedMedia], wifi: tuple[str, Playback] | None = None) -> list[sqlite3.Row]:
         rows = []
         moved: list[Path] = []
         ready_to_commit = False
+        previous = None
         try:
             with self.catalog.write() as connection:
+                if wifi is not None and connection.execute(
+                    "SELECT 1 FROM wifi_enrollment WHERE id = 1 AND digest = ?", (wifi[0],),
+                ).fetchone():
+                    return []
                 for file in files:
-                    duplicate = connection.execute(
-                        "SELECT id FROM media WHERE sha256 = ?", (file.sha256,)
-                    ).fetchone()
-                    if duplicate:
-                        raise DomainError(409, f"Média déjà présent (identifiant {duplicate['id']}).")
+                    if wifi is None:
+                        duplicate = connection.execute(
+                            "SELECT id FROM media WHERE sha256 = ?", (file.sha256,)
+                        ).fetchone()
+                        if duplicate:
+                            raise DomainError(409, f"Média déjà présent (identifiant {duplicate['id']}).")
                     rows.append(connection.execute(
-                        """INSERT INTO media (name, format, sha256, size_bytes, codec)
-                           VALUES (?, ?, ?, ?, ?) RETURNING *""",
-                        (file.name, file.format, file.sha256, file.size, file.codec),
+                        """INSERT INTO media (name, format, sha256, size_bytes, codec, wifi_qr)
+                           VALUES (?, ?, ?, ?, ?, ?) RETURNING *""",
+                        (file.name, file.format, file.sha256, file.size, file.codec, int(wifi is not None)),
                     ).fetchone())
+
+                if wifi is not None:
+                    digest, playback = wifi
+                    media_id = rows[0]["id"]
+                    previous = connection.execute(
+                        "SELECT id, format FROM media WHERE wifi_qr = 1 AND id != ?", (media_id,)
+                    ).fetchone()
+                    playback.replace_wifi_qr(connection, previous["id"] if previous else None, media_id)
+                    if previous is not None:
+                        connection.execute("DELETE FROM media WHERE id = ?", (previous["id"],))
+                    connection.execute("""
+                        INSERT INTO wifi_enrollment (id, digest) VALUES (1, ?)
+                        ON CONFLICT(id) DO UPDATE SET digest = excluded.digest
+                    """, (digest,))
 
                 for file, row in zip(files, rows, strict=True):
                     for source, target in (
@@ -229,6 +266,10 @@ class MediaLibrary:
             if not ready_to_commit:
                 self._remove_files(moved)
             raise
+        if previous is not None:
+            self._remove_files([
+                self.catalog.media_path(previous["id"], previous["format"]), self.catalog.thumbnail_path(previous["id"]),
+            ])
         return rows
 
     def delete(self, media_id: int | None = None) -> list[int]:

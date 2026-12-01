@@ -3,15 +3,20 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#006a62">
     <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/assets/admin-icon-192.png">
+    <link rel="manifest" href="/assets/admin.webmanifest">
     <title>Administration · PiCarousel</title>
     <link rel="stylesheet" href="/assets/admin.css">
     <script src="/assets/admin.js" defer></script>
+    <script src="/assets/admin-install.js" defer></script>
 </head>
 <body class="admin">
     <header class="topbar">
         <a class="brand" href="/" aria-label="PiCarousel"><span class="brand-mark" aria-hidden="true"></span>PiCarousel</a>
         <div class="top-actions">
+            <button type="button" class="secondary" id="install-app" hidden>Installer</button>
             <label class="sr-only" for="theme">Thème</label>
             <select id="theme"><option value="auto">Système</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
             <button type="button" class="secondary" id="logout" hidden>Déconnexion</button>

@@ -3,8 +3,14 @@
 ## Ouvrir l’administration
 
 1. Allumer le Raspberry Pi avec son écran HDMI branché.
-2. Connecter le téléphone au SSID **PiCarousel** ou à son nom personnalisé. Utiliser le QR Wi-Fi fourni par l’opérateur. Si le téléphone indique que le réseau n’a pas Internet, choisir de rester connecté.
+2. Scanner l’image **Connexion Wi-Fi** sur l’écran du carrousel et confirmer la connexion au SSID **PiCarousel** ou à son nom personnalisé. L’image se gère depuis la médiathèque et les playlists. Si le téléphone indique que le réseau n’a pas Internet, choisir de rester connecté.
 3. Ouvrir [l’administration du Pi](http://192.168.4.1/) et saisir la clé principale obtenue auprès de l’opérateur. Elle reste en mémoire dans la page jusqu’à la déconnexion ou au rechargement.
+
+## Installer l'application
+
+1. Connectez votre appareil au Wi-Fi de PiCarousel et ouvrez [l'administration en HTTPS](https://192.168.4.1/) après [configuration du certificat](INSTALLATION.md#activer-linstallation-de-la-pwa-sur-le-hotspot).
+2. Dans Chrome ou Edge, utilisez **Installer** dans l'interface ou dans le menu du navigateur. Sur iPhone ou iPad, ouvrez la page dans Safari et utilisez **Partager → Sur l'écran d'accueil**.
+3. Lancez **PiCarousel** depuis son icône. Si l'écran **Raspberry Pi inaccessible** s'affiche, rejoignez le Wi-Fi de PiCarousel puis sélectionnez **Réessayer**. Les imports, les réglages et la télécommande nécessitent une connexion au Pi. Une connexion Internet est facultative.
 
 ## Préparer une diffusion
 

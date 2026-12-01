@@ -35,6 +35,7 @@ class MediaItem(BaseModel):
     name: str
     kind: Literal["image", "video"]
     url: str
+    wifi_qr: bool = False
 
 
 class PublicPlaylist(BaseModel):

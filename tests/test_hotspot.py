@@ -191,6 +191,7 @@ def test_trial_confirm_then_timer_is_stale(network):
     hotspot.apply(token)
     assert hotspot.status()["phase"] == "trial"
     assert hotspot.status()["ssid"] == "Écran; public"
+    assert hotspot.dispatch({"operation": "confirmed-credentials"})["ssid"] == "PiCarousel"
     assert any("--on-active=180s" in command for command in sim.commands)
     assert "psk=Clef\\s\\\\\\slocale;" in sim.loaded
     assert not any("Clef" in arg for command in sim.commands for arg in command)
@@ -198,6 +199,7 @@ def test_trial_confirm_then_timer_is_stale(network):
         hotspot.confirm("incorrect")
     confirmed = hotspot.confirm(token)
     assert confirmed["active"] and confirmed["phase"] is None
+    assert hotspot.dispatch({"operation": "confirmed-credentials"}) == {"ssid": "Écran; public", "password": 'Clef \\ locale;'}
     hotspot.expire(token)
     hotspot.recover()
     assert hotspot.status()["ssid"] == "Écran; public"
@@ -242,7 +244,7 @@ def test_timer_failure_and_invalid_privileged_requests_leave_network_unchanged(n
             hotspot.dispatch(payload)
 
 
-def test_qr_is_limited_to_owner_and_local_kiosk(client, kiosk_client, auth, monkeypatch):
+def test_settings_qr_is_limited_to_owner(client, auth, monkeypatch):
     payloads = []
     monkeypatch.setattr(LocalSystem, "hotspot_exchange", staticmethod(
         lambda operation: {"ssid": "Pi;Test", "password": 'Secret:Test"'}
@@ -260,16 +262,8 @@ def test_qr_is_limited_to_owner_and_local_kiosk(client, kiosk_client, auth, monk
         result = client.get(url, headers=auth)
         assert result.headers["content-type"] == "image/png"
         assert result.headers["cache-control"] == "no-store"
-    url = "/api/v1/kiosk/wifi-qr"
-    assert client.get(url, headers=auth).status_code == 403
-    assert kiosk_client.get(url, headers={"Origin": "http://remote.test"}).status_code == 403
-    result = kiosk_client.get(url)
-    assert result.status_code == 200 and result.content == b"\x89PNG"
-    assert result.headers["content-type"] == "image/png"
-    assert result.headers["cache-control"] == "no-store"
-    assert result.headers["cross-origin-resource-policy"] == "same-origin"
     wifi = b'WIFI:T:WPA;S:Pi\\;Test;P:Secret\\:Test\\";;'
-    assert payloads == [wifi, b"http://192.168.4.1/", wifi]
+    assert payloads == [wifi, b"http://192.168.4.1/"]
 
 
 def test_trial_cannot_be_confirmed_after_deadline(network, monkeypatch):

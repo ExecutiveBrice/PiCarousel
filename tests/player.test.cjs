@@ -38,12 +38,9 @@ const snapshot = (entry = a, changes = {}) => ({
     transition: "cut", source: "playlist", ...changes,
 });
 
-function harness(hostname = "127.0.0.1") {
+function harness() {
     const screen = new Element("main");
     const message = new Element("p");
-    const wifiSetup = new Element("figure");
-    wifiSetup.hidden = true;
-    const wifiCode = new Element("img");
     const body = new Element("body");
     const timers = new Map();
     const requests = [];
@@ -61,12 +58,11 @@ function harness(hostname = "127.0.0.1") {
     }
     const runtime = vm.createContext({
         AbortController, AbortSignal, URL, WebSocket: Socket,
-        location: {href: `http://${hostname}/player`, protocol: "http:", hostname},
+        location: {href: "http://127.0.0.1/player", protocol: "http:"},
         Date, performance: {now: () => now},
         document: {
             body,
-            querySelector: (selector) => ({"#screen": screen, "#message": message,
-                "#wifi-setup": wifiSetup, "#wifi-code": wifiCode})[selector],
+            querySelector: (selector) => selector === "#screen" ? screen : message,
             createElement: (tag) => {
                 const element = new Element(tag);
                 elements.push(element);
@@ -87,36 +83,22 @@ function harness(hostname = "127.0.0.1") {
         requests.shift().resolve({ok: status === 200, status, json: async () => data});
         await new Promise(setImmediate);
     };
-    return {screen, message, wifiSetup, wifiCode, body, timers, requests, sockets, elements, run, respond,
+    return {screen, message, body, timers, requests, sockets, elements, run, respond,
         elapse: (milliseconds) => { now += milliseconds; }};
 }
 
-test("le QR Wi-Fi s’affiche sur le kiosque vide puis laisse la place à la playlist", async () => {
+test("l’image du QR Wi-Fi suit la minuterie habituelle des images", async () => {
     const h = harness();
-    await h.respond({media: null, queue: [], next_media: null, status: "idle", transport: "playing",
-        playback_id: null, command_revision: 0});
-    assert.match(h.wifiCode.src, /^\/api\/v1\/kiosk\/wifi-qr\?v=\d+$/);
-    h.wifiCode.dispatchEvent(new Event("error"));
-    assert.equal(h.wifiSetup.hidden, true);
-    assert.equal(h.message.textContent, "Aucun média à diffuser.");
-    h.wifiCode.dispatchEvent(new Event("load"));
-    assert.equal(h.wifiSetup.hidden, false);
-
-    h.sockets[0].onmessage();
-    await h.respond(snapshot());
-    assert.equal(h.wifiSetup.hidden, true);
+    const qr = {...media(4), wifi_qr: true, local_url: "/api/v1/kiosk/local-media/4.png"};
+    await h.respond(snapshot(qr, {queue: [qr, a], next_media: a, duration_seconds: 12}));
+    assert.equal(h.screen.child.src, qr.local_url);
+    h.screen.child.dispatchEvent(new Event("load"));
+    const timer = [...h.timers.values()].find((item) => item.delay === 12000);
+    assert.ok(timer);
+    timer.callback();
+    assert.equal(h.requests[0].url, "/api/v1/kiosk/advance");
+    await h.respond(snapshot(a));
     assert.equal(h.screen.child.src, a.url);
-    h.wifiCode.dispatchEvent(new Event("load"));
-    assert.equal(h.wifiSetup.hidden, true);
-});
-
-test("l’aperçu distant vide ne charge pas le QR Wi-Fi", async () => {
-    const h = harness("192.168.4.1");
-    await h.respond(null, 403);
-    await h.respond({items: []});
-    assert.equal(h.wifiSetup.hidden, true);
-    assert.equal(h.wifiCode.src, undefined);
-    assert.equal(h.message.textContent, "Aucun média à diffuser.");
 });
 
 test("un changement à chaud attend la fin, une commande explicite prend effet", async () => {

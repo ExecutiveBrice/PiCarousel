@@ -353,6 +353,9 @@ class Hotspot:
         operation = request.get("operation")
         if operation in ("status", "credentials") and request.keys() == {"operation"}:
             return self.status(reveal=operation == "credentials")
+        if operation == "confirmed-credentials" and request.keys() == {"operation"}:
+            confirmed = load(self.active)
+            return {field: confirmed[field] for field in ("ssid", "password")} if confirmed else {}
         if operation == "configure" and request.keys() == {"operation", "ssid", "password"}:
             return self.configure(request["ssid"], request["password"])
         if operation == "confirm" and request.keys() == {"operation", "trial_id"}:
@@ -402,6 +405,8 @@ def main(argv: list[str]) -> int:
                 (hotspot.apply if argv[0] == "apply" else hotspot.expire)(argv[1])
             else:
                 raise HotspotError("Commande attendue : install INTERFACE, recover, credentials ou reset-password.")
+        if argv == ["reset-password"]:
+            run("/usr/bin/systemctl", "try-restart", "picarousel.service", timeout=30)
     except (HotspotError, OSError, ValueError) as error:
         # Ne jamais journaliser une valeur fournie ou le détail d’un sous-processus.
         message = str(error) if isinstance(error, HotspotError) else "Le service Wi-Fi est occupé ou indisponible."

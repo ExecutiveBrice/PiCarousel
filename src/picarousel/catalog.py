@@ -19,7 +19,7 @@ MEDIA_TYPES = {
     "mp4": "video/mp4",
     "webm": "video/webm",
 }
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 logger = logging.getLogger(__name__)
 
 PLAYLIST_SCHEMA = """
@@ -156,13 +156,17 @@ class Catalog:
                     self._migrate_media(connection)
             elif version == 2:
                 self._migrate_presentation(connection)
-            elif version not in (3, 4, SCHEMA_VERSION):
+            elif version not in (3, 4, 5, SCHEMA_VERSION):
                 raise RuntimeError(f"Version du catalogue SQLite non prise en charge ({version}).")
             if version < 4:
                 for statement in ADMIN_SCHEMA:
                     connection.execute(statement)
-            if version < SCHEMA_VERSION:
+            if version < 5:
                 connection.execute("ALTER TABLE playlists ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 0")
+            if version < 6:
+                connection.execute("ALTER TABLE media ADD COLUMN wifi_qr INTEGER NOT NULL DEFAULT 0 CHECK (wifi_qr IN (0, 1))")
+                connection.execute("CREATE TABLE wifi_enrollment (id INTEGER PRIMARY KEY CHECK (id = 1), digest TEXT NOT NULL)")
+            if version < SCHEMA_VERSION:
                 if connection.execute("PRAGMA foreign_key_check").fetchone():
                     raise RuntimeError("Références invalides dans le catalogue migré.")
                 connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
@@ -267,7 +271,7 @@ class Catalog:
         with self.read() as connection:
             if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 raise sqlite3.DatabaseError("Migration du catalogue requise.")
-            connection.execute("SELECT id, name, format, sha256 FROM media LIMIT 1").fetchone()
+            connection.execute("SELECT id, name, format, sha256, wifi_qr FROM media LIMIT 1").fetchone()
             if connection.execute("SELECT playlist_id FROM player WHERE id = 1").fetchone() is None:
                 raise sqlite3.DatabaseError("L’état du lecteur est absent.")
 

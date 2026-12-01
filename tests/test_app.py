@@ -1,10 +1,12 @@
 import sqlite3
 from contextlib import closing
 from html.parser import HTMLParser
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from picarousel.app import create_app
 from picarousel.config import Settings
@@ -87,6 +89,23 @@ def test_static_assets_are_served_locally(client: TestClient, filename: str):
     assert client.get(f"/assets/{filename}").status_code == 200
 
 
+def test_admin_pwa_is_served_locally(client: TestClient):
+    manifest = client.get("/assets/admin.webmanifest")
+    assert manifest.headers["content-type"] == "application/manifest+json"
+    config = manifest.json()
+    assert config["start_url"] == config["scope"] == "/"
+    assert config["display"] == "standalone"
+    for icon in config["icons"]:
+        response = client.get(icon["src"])
+        assert response.headers["content-type"] == "image/png"
+        with Image.open(BytesIO(response.content)) as image:
+            assert image.size == tuple(map(int, icon["sizes"].split("x")))
+    worker = client.get("/admin-worker.js")
+    assert worker.headers["content-type"].startswith("text/javascript")
+    assert worker.headers["cache-control"] == "no-cache"
+    assert client.get("/admin-offline").status_code == 200
+
+
 @pytest.mark.parametrize("route", ["/", "/player", "/docs", "/swagger"])
 def test_page_references_only_packaged_assets(client, route):
     class Assets(HTMLParser):
@@ -116,7 +135,7 @@ def test_openapi_documents_rest_contract(client: TestClient):
         "/health", "/playlist", "/media", "/media/disk", "/media/unused", "/media/{media_id}",
         "/media/{media_id}/thumbnail", "/playlists", "/playlists/{playlist_id}",
         "/playlists/{playlist_id}/activate", "/player/state", "/player/commands/{command}",
-        "/player/priority", "/player/output", "/kiosk/state", "/kiosk/wifi-qr", "/kiosk/advance", "/kiosk/report",
+        "/player/priority", "/player/output", "/kiosk/state", "/kiosk/advance", "/kiosk/report",
         "/system/status", "/settings/display", "/settings/hostname", "/settings/hotspot",
         "/settings/api-keys", "/settings/api-keys/{key_id}",
         "/settings/hotspot/confirm", "/settings/hotspot/qr/{kind}", "/settings/clock", "/settings/diagnostic",
@@ -124,8 +143,7 @@ def test_openapi_documents_rest_contract(client: TestClient):
     media_responses = paths["/api/v1/media/{media_id}"]["get"]["responses"]
     assert {"200", "206", "404", "416", "422"} <= media_responses.keys()
     assert "video/mp4" in media_responses["200"]["content"]
-    qr_responses = paths["/api/v1/kiosk/wifi-qr"]["get"]["responses"]
-    assert qr_responses["200"]["content"]["image/png"]["schema"]["format"] == "binary"
+    assert response.json()["components"]["schemas"]["MediaDetails"]["properties"]["wifi_qr"]["type"] == "boolean"
     upload = paths["/api/v1/media"]["post"]
     assert {"201", "400", "401", "409", "413", "415", "503", "507"} <= upload["responses"].keys()
     assert upload["requestBody"]["content"]["multipart/form-data"]["schema"]["required"] == ["files"]

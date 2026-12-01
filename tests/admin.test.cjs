@@ -54,10 +54,41 @@ test("l’API conserve la clé en mémoire et privilégie le détail des erreurs
     assert.equal(h.run('problem(422, {detail: [{msg: "Durée invalide."}]}).message'), "Durée invalide.");
 });
 
+test("l’aperçu du QR Wi-Fi récupère la miniature avec la clé de la session", async () => {
+    const h = harness();
+    const thumbnail = "/api/v1/media/12/thumbnail";
+    const blob = new Blob(["preview"]);
+    let freed = false;
+    h.context.URL = {
+        createObjectURL(content) {
+            assert.equal(content, blob);
+            return "blob:preview";
+        },
+        revokeObjectURL(url) {
+            assert.equal(url, "blob:preview");
+            freed = true;
+        },
+    };
+    h.context.fetch = async (url, options) => {
+        assert.equal(url, thumbnail);
+        assert.equal(options.headers["X-API-Key"], "main-key");
+        return {ok: true, status: 200, blob: async () => blob};
+    };
+    const src = await h.run(`(async () => {
+        session = {key: "main-key", controller: new AbortController()};
+        const image = {dataset: {}, isConnected: true, removeAttribute() {}, async decode() {}};
+        await setPreview(image, ${JSON.stringify(thumbnail)}, true);
+        return image.src;
+    })()`);
+    assert.equal(src, "blob:preview");
+    assert.ok(freed);
+});
+
 test("les ressources et le viewport de l’administration sont locaux", () => {
     assert.match(html, /name="viewport" content="width=device-width, initial-scale=1"/);
     const resources = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((match) => match[1]);
-    assert.deepEqual(resources, ["/assets/icon.svg", "/assets/admin.css", "/assets/admin.js"]);
+    assert.deepEqual(resources, ["/assets/icon.svg", "/assets/admin-icon-192.png",
+        "/assets/admin.webmanifest", "/assets/admin.css", "/assets/admin.js", "/assets/admin-install.js"]);
     assert.doesNotMatch(html, /(?:src|href)="https?:/);
     assert.deepEqual([...html.matchAll(/data-tab="(\w+)"/g)].map((match) => match[1]),
         ["dashboard", "library", "playlists", "remote", "settings"]);
