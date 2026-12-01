@@ -21,11 +21,11 @@ L’environnement Python actif est accessible à `/opt/picarousel/.venv`. L’AP
 ### Première connexion
 
 1. Scanner le QR code de l’image **Connexion Wi-Fi** affichée sur l’écran HDMI, puis confirmer la connexion au réseau **PiCarousel** sur le téléphone. Chaque Pi génère un mot de passe aléatoire de 32 caractères. Pour une connexion manuelle, consulter les identifiants en service sur la console avec `sudo /usr/libexec/picarousel-hotspot credentials`.
-2. Ouvrir [l’administration](http://192.168.4.1/) et saisir la clé API disponible dans `/etc/picarousel/picarousel.env` avec les droits root.
+2. Ouvrir [l’administration](http://192.168.4.1/) pour accéder directement au tableau de bord.
 3. Les QR codes initiaux se trouvent sous `/etc/picarousel/enrollment/`, en mode privé. `wifi.png` contient le mot de passe Wi-Fi. `admin.png` contient uniquement l’URL. Après une modification Wi-Fi, utiliser les QR codes à jour dans l’administration.
 4. Redémarrer le Pi et vérifier la session kiosque. [Recette réseau sur Raspberry Pi](NETWORK_VALIDATION.md)
 
-Une relance de l’installation conserve le catalogue, les médias, les clés et le mot de passe Wi-Fi configuré. L’ancien mot de passe fixe est remplacé automatiquement par un mot de passe aléatoire. Les appareils qui l’avaient enregistré doivent oublier le réseau, puis scanner le QR code ou saisir le nouveau mot de passe. Si des fichiers de médias existent sans catalogue, le script demande de restaurer un catalogue avant le démarrage. Les fichiers trouvés sans référence pendant la récupération du catalogue sont conservés dans `/var/lib/picarousel/.recovered/` pour examen. Le dossier contient des fichiers qui ne figurent pas dans la médiathèque.
+Une relance de l’installation conserve le catalogue, les médias et le mot de passe Wi-Fi configuré. L’ancien mot de passe fixe est remplacé automatiquement par un mot de passe aléatoire. Les appareils qui l’avaient enregistré doivent oublier le réseau, puis scanner le QR code ou saisir le nouveau mot de passe. Si des fichiers de médias existent sans catalogue, le script demande de restaurer un catalogue avant le démarrage. Les fichiers trouvés sans référence pendant la récupération du catalogue sont conservés dans `/var/lib/picarousel/.recovered/` pour examen. Le dossier contient des fichiers qui ne figurent pas dans la médiathèque.
 
 ### Activer l'installation de la PWA sur le hotspot
 
@@ -49,6 +49,8 @@ sudo nginx -t && sudo systemctl reload nginx
 ```
 
 4. Depuis un appareil connecté au Wi-Fi de PiCarousel, vérifier que [l'adresse HTTPS](https://192.168.4.1/) s'ouvre sans alerte de certificat, puis [installer l'application](USER_GUIDE.md#installer-lapplication). Les QR codes d'administration continuent d'ouvrir l'adresse HTTP. Pour retirer l'écoute HTTPS, retirer `tls.conf`, puis vérifier et recharger Nginx.
+
+Depuis le Wi-Fi de PiCarousel, l’administration est accessible à [picarousel.home.arpa](http://picarousel.home.arpa/) ou directement à [192.168.4.1](http://192.168.4.1/). Les deux adresses figurent sous le QR de connexion. Sur un Pi déjà installé, redémarrer après la mise à jour pour que le DNS du hotspot charge le nouveau nom. Si le téléphone utilise son propre résolveur DNS, ouvrir l’adresse IP directement.
 
 ### Réinitialiser le mot de passe Wi-Fi
 
@@ -89,7 +91,7 @@ sudo ./scripts/backup.sh /mnt/usb/picarousel.tar.gz
 sudo ./scripts/restore.sh /mnt/usb/picarousel.tar.gz
 ```
 
-La sauvegarde arrête l’API le temps de copier la médiathèque. Elle contient une copie SQLite cohérente, les originaux et les miniatures, y compris le QR Wi-Fi s’il figure dans la médiathèque. Par défaut, l’archive est créée sous `/var/backups/picarousel` avec des permissions privées. Sur un support USB, les permissions effectives dépendent du système de fichiers et de son montage. La clé principale et la configuration NetworkManager sont à sauvegarder séparément si nécessaire. L’archive contient les empreintes des clés d’intégration si elles existent dans SQLite.
+La sauvegarde arrête l’API le temps de copier la médiathèque. Elle contient une copie SQLite cohérente, les originaux et les miniatures, y compris le QR Wi-Fi s’il figure dans la médiathèque. Par défaut, l’archive est créée sous `/var/backups/picarousel` avec des permissions privées. Sur un support USB, les permissions effectives dépendent du système de fichiers et de son montage. La configuration NetworkManager est à sauvegarder séparément si nécessaire.
 
 La restauration contrôle le contenu de l’archive et la base, puis synchronise les fichiers et leurs répertoires avant d’activer les données. Les anciennes données restent disponibles dans un dossier daté. Si la vérification de l’API échoue, l’arborescence précédente revient en service.
 
@@ -99,7 +101,7 @@ La restauration contrôle le contenu de l’archive et la base, puis synchronise
 sudo ./scripts/uninstall.sh
 ```
 
-La désinstallation arrête l’API et le kiosque, retire les composants de PiCarousel et restaure le mode de démarrage et le site Nginx par défaut lorsque l’installation les avait modifiés. Les dépendances système et les sauvegardes sont conservées. Les médias, la base, la clé principale et les identifiants Wi-Fi sont conservés par défaut pour une réinstallation.
+La désinstallation arrête l’API et le kiosque, retire les composants de PiCarousel et restaure le mode de démarrage et le site Nginx par défaut lorsque l’installation les avait modifiés. Les dépendances système et les sauvegardes sont conservées. Les médias, la base et les identifiants Wi-Fi sont conservés par défaut pour une réinstallation.
 
 ```sh
 sudo ./scripts/uninstall.sh --purge-data

@@ -19,23 +19,11 @@
             <button type="button" class="secondary" id="install-app" hidden>Installer</button>
             <label class="sr-only" for="theme">Thème</label>
             <select id="theme"><option value="auto">Système</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
-            <button type="button" class="secondary" id="logout" hidden>Déconnexion</button>
         </div>
     </header>
 
     <main>
-        <section id="login" class="login-panel panel" aria-labelledby="login-title">
-            <h1 id="login-title">Administration PiCarousel</h1>
-            <p>Connectez-vous avec la clé API de votre Raspberry Pi.</p>
-            <form id="login-form">
-                <label for="login-key">Clé API</label>
-                <input id="login-key" type="password" required autocomplete="off" autocapitalize="off" spellcheck="false">
-                <button>Se connecter</button>
-            </form>
-            <p id="login-status" class="feedback" role="status"></p>
-        </section>
-
-        <div id="workspace" class="workspace" hidden>
+        <div id="workspace" class="workspace">
             <nav class="tabs" aria-label="Administration">
                 <button data-tab="dashboard" aria-current="page">Tableau de bord</button>
                 <button data-tab="library">Médiathèque</button>
@@ -171,17 +159,6 @@
                             <label for="system-clock">Date et heure locales</label>
                             <input id="system-clock" type="datetime-local" step="1" required>
                             <button>Régler l’heure manuellement</button>
-                        </form>
-                        <form id="keys-form" class="panel form-panel">
-                            <h2>Clés API</h2>
-                            <ul id="key-items" class="key-list"></ul>
-                            <label for="key-name">Nom de l’intégration</label><input id="key-name" required maxlength="80">
-                            <button>Créer une clé</button>
-                            <div id="key-result" hidden>
-                                <label for="new-key">Nouvelle clé. Copiez-la maintenant.</label>
-                                <input id="new-key" readonly>
-                                <button id="hide-key" type="button" class="secondary">Masquer la clé</button>
-                            </div>
                         </form>
                     </div>
                 </section>

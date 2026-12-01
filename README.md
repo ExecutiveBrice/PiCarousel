@@ -14,7 +14,6 @@ Le développement nécessite Python 3.11 ou supérieur sous Linux ou macOS. Inst
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[test]'
-export PICAROUSEL_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
 python -m uvicorn picarousel.app:app --host 127.0.0.1 --port 8000
 ```
 
@@ -22,7 +21,7 @@ Visiter [l’administration](http://127.0.0.1:8000/), [le lecteur](http://127.0.
 
 ## Utiliser l’administration depuis un smartphone
 
-Scanner avec l’appareil photo du téléphone l’image **Connexion Wi-Fi** affichée par le carrousel. Confirmer la connexion au Wi-Fi du Pi, ouvrir `http://192.168.4.1/` et saisir la clé principale `PICAROUSEL_API_KEY`. L’image est ajoutée à la playlist active lors de l’installation et peut ensuite être déplacée ou retirée. [Guide d’installation](INSTALLATION.md#première-connexion)
+Scanner avec l’appareil photo du téléphone l’image **Connexion Wi-Fi** affichée par le carrousel. Confirmer la connexion au Wi-Fi du Pi, ouvrir `http://192.168.4.1/` pour accéder directement au tableau de bord. L’image est ajoutée à la playlist active lors de l’installation et peut ensuite être déplacée ou retirée. [Guide d’installation](INSTALLATION.md#première-connexion)
 
 | Écran | Utilisation |
 | --- | --- |
@@ -30,37 +29,36 @@ Scanner avec l’appareil photo du téléphone l’image **Connexion Wi-Fi** aff
 | Médiathèque | Sélectionner des images et vidéos dans la galerie, ou les déposer dans la zone d’import sur ordinateur. Suivre la progression, rechercher par nom, filtrer par type et supprimer un média inutilisé après confirmation. Lorsqu’un lot contient un doublon ou un fichier illisible, l’interface réessaie les fichiers individuellement et affiche les détails. |
 | Playlists | Créer ou dupliquer une playlist, enregistrer les modifications, déplacer les entrées en les faisant glisser ou avec les boutons Monter et Descendre. La programmation utilise l’heure locale du téléphone et l’API stocke les dates en UTC. Une playlist inactive peut être supprimée. |
 | Télécommande | Lancer, mettre en pause, reprendre ou changer de média. Lancer une diffusion prioritaire et revenir au carrousel. Régler le volume du kiosque, ou masquer et couper le son de l’affichage pendant une minute. |
-| Paramètres | Régler l’orientation du kiosque, les valeurs par défaut des nouvelles playlists et la durée des images sans durée explicite. Créer et révoquer des clés d’intégration. Sur un Pi installé, régler aussi la date et l’heure, le nom du Pi et le point d’accès. |
+| Paramètres | Régler l’orientation du kiosque, les valeurs par défaut des nouvelles playlists et la durée des images sans durée explicite. Sur un Pi installé, régler aussi la date et l’heure, le nom du Pi et le point d’accès. |
 
-Les clés d’intégration peuvent appeler la médiathèque, les playlists et la télécommande. La clé principale est requise pour consulter et modifier les paramètres et administrer les clés. Une clé d’intégration est affichée à la création puis enregistrée sous forme d’empreinte. La clé principale se renouvelle dans le fichier d’environnement du service.
+Tout appareil qui accède au site local peut administrer le Pi, y compris modifier ses réglages et consulter le QR Wi-Fi.
 
 ### Configurer le backend
 
 | Variable | Défaut | Usage |
 | --- | --- | --- |
 | `PICAROUSEL_DATA_DIR` | `./data` | Répertoire privé du catalogue et des fichiers. Le service système utilise `/var/lib/picarousel`. |
-| `PICAROUSEL_API_KEY` | Absente | Clé envoyée dans l’en-tête `X-API-Key`. Sans clé configurée, l’administration est indisponible. |
 | `PICAROUSEL_MAX_FILE_BYTES` | `134217728` | Limite individuelle en octets, soit 128 Mio. |
 | `PICAROUSEL_MAX_BATCH_BYTES` | `268435456` | Limite cumulée en octets, soit 256 Mio, pour un maximum de huit fichiers. |
 | `PICAROUSEL_DISK_RESERVE_BYTES` | `134217728` | Espace libre minimal réservé sur le volume des médias, soit 128 Mio. |
 | `PICAROUSEL_UPLOAD_TIMEOUT_SECONDS` | `600` | Durée maximale de réception d’un lot, en secondes. |
 
-La lecture locale, la santé, la liste des médias diffusables et les fichiers média restent accessibles sur le réseau du Pi. La médiathèque, la modification des playlists, l’état détaillé du lecteur, les commandes et les notifications externes exigent la clé API. La configuration Nginx fournie écoute en HTTP sur le réseau Wi-Fi local de confiance.
+La configuration Nginx fournie limite l’accès au site et à l’API au hotspot et au Pi lui-même.
 
 ### Importer des médias et les diffuser
 
-Exécuter les requêtes depuis un autre terminal en y définissant la même valeur de `PICAROUSEL_API_KEY`. Utiliser l’adresse `http://192.168.4.1` pour un client relié au hotspot du Pi.
+Utiliser l’adresse `http://192.168.4.1` pour un client relié au hotspot du Pi.
 
 ```sh
 BASE_URL=http://127.0.0.1:8000/api/v1
-curl --fail-with-body --header "X-API-Key: $PICAROUSEL_API_KEY" \
+curl --fail-with-body \
   --form 'files=@image.jpg' --form 'files=@video.mp4' "$BASE_URL/media"
 
-curl --fail-with-body --header "X-API-Key: $PICAROUSEL_API_KEY" \
+curl --fail-with-body \
   --json '{"name":"Accueil","transition":"fade","items":[{"media_id":1,"duration_seconds":12},{"media_id":2}]}' \
   "$BASE_URL/playlists"
 
-curl --fail-with-body --header "X-API-Key: $PICAROUSEL_API_KEY" \
+curl --fail-with-body \
   --request POST "$BASE_URL/playlists/2/activate"
 ```
 
@@ -120,7 +118,7 @@ PiCarousel/
 │   └── systemd/             # Services API et kiosque
 ├── src/picarousel/
 │   ├── app.py               # Application ASGI et cycle de vie
-│   ├── api.py               # Routes /api/v1 et authentification
+│   ├── api.py               # Routes /api/v1
 │   ├── catalog.py           # Schéma et accès SQLite
 │   ├── config.py            # Configuration locale
 │   ├── events.py            # Notifications WebSocket

@@ -116,7 +116,7 @@ def test_restore_reverts_when_new_data_cannot_start(tmp_path):
 @pytest.fixture
 def local_deployment(tmp_path, monkeypatch):
     for name in (
-        "APP", "CONFIG", "DATA", "BACKUPS", "KIOSK_HOME", "ACTIVE", "HOTSPOT", "HOTSPOT_DATA",
+        "APP", "CONFIG", "DATA", "BACKUPS", "KIOSK_HOME", "ACTIVE", "HOTSPOT", "HOTSPOT_DATA", "HOTSPOT_DNS",
         "ENV_FILE", "STATE", "LIGHTDM", "DISPLAY_ALIAS", "SLEEP", "VHOST", "SITE_LINK", "DEFAULT_SITE",
         "SYSTEM_UNITS", "KIOSK_UNIT", "POLKIT", "NGINX_RESTART", "NM_RESTART",
     ):
@@ -155,11 +155,13 @@ def test_update_reverts_configs_environment_and_data_on_failure(local_deployment
     stable.mkdir()
     manage.link(manage.ACTIVE, stable)
     manage.write(manage.VHOST, "previous nginx config")
+    manage.write(manage.HOTSPOT_DNS, "previous dns config")
     manage.write(manage.ENV_FILE, "PICAROUSEL_API_KEY=ancienne\n", 0o600)
     catalog(manage.DATA)
 
     def fail():
         (manage.DATA / "media" / "1.png").write_text("candidate failure")
+        manage.write(manage.HOTSPOT_DNS, "candidate dns config")
         raise manage.DeploymentError("Échec du contrôle QR")
 
     monkeypatch.setattr(manage, "generate_enrollment", fail)
@@ -168,23 +170,23 @@ def test_update_reverts_configs_environment_and_data_on_failure(local_deployment
         manage.install_or_update(options, {})
     assert manage.ACTIVE.resolve() == stable
     assert manage.VHOST.read_text() == "previous nginx config"
+    assert manage.HOTSPOT_DNS.read_text() == "previous dns config"
     assert (manage.DATA / "media" / "1.png").read_text() == "original"
-    assert manage.api_key() == "ancienne"
+    assert manage.ENV_FILE.read_text() == "PICAROUSEL_API_KEY=ancienne\n"
     assert not (manage.BACKUPS / "pending-update").exists()
     assert ("systemctl", "start", manage.API) in commands
     recovered, = manage.DATA.parent.glob("picarousel.previous-*")
     assert (recovered / "media" / "1.png").read_text() == "candidate failure"
 
 
-def test_reinstall_retains_credentials_and_media(local_deployment, monkeypatch):
+def test_reinstall_preserves_media_without_generating_an_api_key(local_deployment, monkeypatch):
     candidate, _ = local_deployment
     monkeypatch.setattr(manage, "generate_enrollment", lambda: None)
     catalog(manage.DATA)
     options = manage.parser().parse_args(["install", "--graphics", "wayland"])
     manage.install_or_update(options, {})
-    secret = manage.api_key()
     manage.install_or_update(options, {})
-    assert manage.api_key() == secret
+    assert not manage.ENV_FILE.exists()
     assert manage.ACTIVE.resolve() == candidate
     assert label(manage.DATA) == "original"
     assert "autologin-session=picarousel-wayland" in (manage.CONFIG / "lightdm.conf").read_text()
@@ -238,7 +240,7 @@ def test_uninstall_preserves_data_by_default_and_always_preserves_backups(local_
     manage.uninstall(purge)
     assert archive.is_file()
     assert manage.DATA.exists() == (not purge)
-    assert manage.ENV_FILE.exists() == (not purge)
+    assert not manage.ENV_FILE.exists()
     assert not candidate.exists()
     assert not manage.STATE.exists()
     assert not manage.SITE_LINK.is_symlink()

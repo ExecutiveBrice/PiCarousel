@@ -13,9 +13,6 @@ from picarousel.app import create_app
 from picarousel.config import Settings
 
 
-TEST_KEY = "cle-locale-pour-les-tests"
-
-
 def image_bytes(format: str = "PNG", color: str = "red") -> bytes:
     buffer = BytesIO()
     Image.new("RGB", (32, 24), color).save(buffer, format=format)
@@ -29,18 +26,13 @@ def data_dir(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def client(data_dir: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(data_dir=data_dir, api_key=TEST_KEY))) as test_client:
+    with TestClient(create_app(Settings(data_dir=data_dir))) as test_client:
         yield test_client
 
 
 @pytest.fixture
-def auth() -> dict[str, str]:
-    return {"X-API-Key": TEST_KEY}
-
-
-@pytest.fixture
 def kiosk_client(data_dir: Path) -> Iterator[TestClient]:
-    with TestClient(create_app(Settings(data_dir=data_dir, api_key=TEST_KEY)),
+    with TestClient(create_app(Settings(data_dir=data_dir)),
                     base_url="http://127.0.0.1:8000", client=("127.0.0.1", 40001)) as test_client:
         yield test_client
 

@@ -11,12 +11,12 @@
 ## Organisation et contrats
 
 - Placer le code Python sous `src/picarousel/`, les pages et ressources locales dans `web/` et les configurations système dans `deploy/`.
-- Garder les routes HTTP et l’authentification dans `api.py`, les contrats dans `models.py` et l’assemblage ASGI dans `app.py`. Placer la gestion du stockage dans `media.py`, les règles de diffusion dans `playback.py` et le cycle de vie SQLite dans `catalog.py`.
+- Garder les routes HTTP et les contrôles d’origine dans `api.py`, les contrats dans `models.py` et l’assemblage ASGI dans `app.py`. Placer la gestion du stockage dans `media.py`, les règles de diffusion dans `playback.py` et le cycle de vie SQLite dans `catalog.py`.
 - Garder les mutations NetworkManager dans l’auxiliaire privilégié du profil PiCarousel. Ne jamais donner au service web une autorisation NetworkManager générale ni transmettre une clé Wi-Fi en argument de commande.
 - Versionner les routes REST sous `/api/v1`. Mettre à jour les modèles OpenAPI, la page `/docs` et les tests lorsqu’un contrat change.
 - Paramétrer les requêtes SQLite. Versionner le schéma avec `PRAGMA user_version` et tester les migrations avec une base existante.
 - Résoudre les chemins de médias à partir d’identifiants et de formats validés. Garder les libellés utilisateur hors des chemins de stockage.
-- Protéger les opérations de gestion et de contrôle par clé API ou par la restriction du kiosque local. Garder les secrets, les médias et les données de déploiement hors du dépôt.
+- Donner accès aux opérations d’administration sans authentification depuis le réseau local de PiCarousel. Réserver les routes internes du kiosque à la boucle locale. Garder les secrets, les médias et les données de déploiement hors du dépôt.
 - Garder la validation et la génération des miniatures sur le Pi. Restreindre les formats ouverts par Pillow et les protocoles utilisés par FFmpeg. Publier les notifications après validation des transactions.
 
 ## Vérification

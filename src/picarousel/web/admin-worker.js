@@ -1,7 +1,7 @@
 "use strict";
 
 const cachePrefix = "picarousel-admin-";
-const cacheName = cachePrefix + "v1";
+const cacheName = cachePrefix + "v2";
 const offlinePage = "/admin-offline";
 const stylesheet = "/assets/admin.css";
 

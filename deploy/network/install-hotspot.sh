@@ -13,6 +13,9 @@ base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 /usr/bin/install -o root -g root -m 644 "$base"/systemd/picarousel-hotspot*.service \
     "$base/systemd/picarousel-hotspot.socket" "$base/systemd/picarousel-hotspot-watch.timer" /etc/systemd/system/
 /usr/bin/install -o root -g root -m 644 "$base/polkit/49-picarousel-system.rules" /etc/polkit-1/rules.d/
+/usr/bin/install -d -o root -g root -m 755 /etc/NetworkManager/dnsmasq-shared.d
+/usr/bin/install -o root -g root -m 644 "$base/network/picarousel-dns.conf" \
+    /etc/NetworkManager/dnsmasq-shared.d/picarousel.conf
 /usr/bin/systemctl daemon-reload
 /usr/bin/systemctl enable --now NetworkManager.service
 /usr/bin/systemctl enable picarousel-hotspot-recover.service

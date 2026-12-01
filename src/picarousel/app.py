@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from picarousel import __version__
-from picarousel.administration import APIKeys, LocalSystem
+from picarousel.administration import LocalSystem
 from picarousel.api import router
 from picarousel.catalog import Catalog
 from picarousel.config import UPLOAD_OVERHEAD, Settings
@@ -42,7 +42,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.fallback = Fallback(app.state.playback)
             app.state.events = Events()
             app.state.upload_lock = asyncio.Lock()
-            app.state.api_keys = APIKeys(catalog)
             app.state.system = LocalSystem(settings)
             app.state.screen_report = None
 

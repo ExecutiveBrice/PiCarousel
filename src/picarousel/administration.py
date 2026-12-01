@@ -1,32 +1,15 @@
-import hashlib
 import json
-import secrets
 import socket
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, SecretStr, StringConstraints, field_validator
 
-from picarousel.catalog import Catalog
 from picarousel.config import HOTSPOT_ADDRESS, Settings
 from picarousel.errors import DomainError
 from picarousel.models import InputModel
-
-
-class KeyName(InputModel):
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-
-
-class KeyInfo(KeyName):
-    id: int
-    created_at: datetime
-
-
-class CreatedKey(KeyInfo):
-    key: str
 
 
 class HostnameInput(InputModel):
@@ -82,45 +65,6 @@ class SystemStatus(BaseModel):
     manageable: bool
     max_file_bytes: int
     max_batch_bytes: int
-
-
-def key_digest(key: str) -> str:
-    return hashlib.sha256(key.encode()).hexdigest()
-
-
-class APIKeys:
-    def __init__(self, catalog: Catalog) -> None:
-        self.catalog = catalog
-
-    def accepts(self, key: str | None) -> bool:
-        if key is None or not key.startswith("pc_") or len(key) != 46:
-            return False
-        with self.catalog.read() as connection:
-            return connection.execute(
-                "SELECT 1 FROM api_keys WHERE digest = ?", (key_digest(key),)
-            ).fetchone() is not None
-
-    def list(self) -> list[KeyInfo]:
-        with self.catalog.read() as connection:
-            return [KeyInfo(**dict(row)) for row in connection.execute(
-                "SELECT id, name, created_at FROM api_keys ORDER BY id"
-            )]
-
-    def create(self, name: str) -> CreatedKey:
-        key = "pc_" + secrets.token_urlsafe(32)
-        with self.catalog.write() as connection:
-            row = connection.execute(
-                "INSERT INTO api_keys (name, digest, created_at) VALUES (?, ?, ?) RETURNING id, name, created_at",
-                (name, key_digest(key), datetime.now(UTC).isoformat()),
-            ).fetchone()
-        return CreatedKey(**dict(row), key=key)
-
-    def revoke(self, key_id: int) -> str:
-        with self.catalog.write() as connection:
-            row = connection.execute("DELETE FROM api_keys WHERE id = ? RETURNING digest", (key_id,)).fetchone()
-            if row is None:
-                raise DomainError(404, "Clé API introuvable.")
-            return row["digest"]
 
 
 def read_text(path: str) -> str:

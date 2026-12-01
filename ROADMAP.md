@@ -9,7 +9,7 @@
 
 ## 0.2 · Backend et pilotage
 
-- [x] Authentification par clé API pour la gestion et le pilotage depuis un client tiers.
+- [x] Gestion et pilotage depuis un client tiers sur le réseau local.
 - [x] Imports simples et multiples, validation et miniatures locales, quotas, déduplication et suppression des médias inutilisés.
 - [x] Plusieurs playlists, sélection active, ordre, durées, programmation, transitions et mode aléatoire.
 - [x] Lecture, pause, reprise, navigation et affichage prioritaire. Le kiosque consomme l’état de l’API et ses notifications WebSocket.
@@ -23,10 +23,10 @@
 
 ## Administration mobile
 
-- [x] Connexion locale, thèmes clair et sombre, tableau de bord et médiathèque.
+- [x] Accès direct depuis le réseau local, thèmes clair et sombre, tableau de bord et médiathèque.
 - [x] Composition de playlists, programmation et sélection de la playlist active.
 - [x] Contrôles du kiosque, état confirmé, volume et écran noir.
-- [x] Valeurs d’affichage par défaut, clés d’intégration et réglages système sur Pi configuré.
+- [x] Valeurs d’affichage par défaut et réglages système sur Pi configuré.
 - [x] PWA d'administration sur HTTPS local et écran de secours en cas de perte de connexion au Pi.
 - [ ] Recette de l’administration dans les navigateurs mobiles du parc et validation du changement de hotspot sur Raspberry Pi.
 

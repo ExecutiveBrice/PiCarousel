@@ -36,7 +36,7 @@ def test_chromium_renders_the_local_pages_without_external_requests(client):
             page.on("console", lambda message: errors.append(message.text)
                     if "Content Security Policy" in message.text else None)
             for path, marker in [
-                ("/", "Administration PiCarousel"),
+                ("/", "Tableau de bord"),
                 ("/docs", "API locale PiCarousel"),
                 ("/player", "Aucun média à diffuser."),
                 ("/swagger", None),
@@ -46,6 +46,11 @@ def test_chromium_renders_the_local_pages_without_external_requests(client):
                 locator = (page.get_by_text(marker, exact=True).first if marker is not None
                            else page.get_by_role("heading", name=re.compile(r"PiCarousel 1\.0\.0")))
                 expect(locator).to_be_visible(timeout=10000)
+                if path == "/":
+                    expect(page.get_by_text("En attente", exact=True).first).to_be_visible()
+                    page.get_by_role("button", name="Paramètres").click()
+                    expect(page.get_by_role("heading", name="Date et heure du Pi")).to_be_visible()
+                    expect(page.locator("#clock-info")).not_to_be_empty()
                 assert page.evaluate("""async () => {
                     const icon = document.querySelector('link[rel="icon"]');
                     return (await fetch(icon.href)).ok;

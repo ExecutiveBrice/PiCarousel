@@ -5,6 +5,8 @@
 
 Le périmètre couvre le code Python et JavaScript, les pages et ressources, les tests, les scripts privilégiés, le déploiement et la documentation. Les résultats d’exécution et la portée des simulations figurent dans [TEST_REPORT.md](TEST_REPORT.md).
 
+L’audit décrit la version examinée au 26 novembre. Depuis le retrait des clés API, le modèle d’accès en vigueur est décrit dans [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Constats et corrections
 
 | Priorité | Constat | Correction ou condition |

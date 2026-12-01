@@ -134,7 +134,8 @@ class Playback:
         with self.lock, self.catalog.read() as connection:
             return [media_item(entry) for entry in self._session(connection).entries if not entry["wifi_qr"]]
 
-    def replace_wifi_qr(self, connection: sqlite3.Connection, old_id: int | None, new_id: int) -> None:
+    def replace_wifi_qr(self, connection: sqlite3.Connection, old_id: int | None, new_id: int, *,
+                        add_to_active: bool = True) -> None:
         session = self._session(connection)
         row = session.row
         active_id = row["playlist_id"]
@@ -151,12 +152,13 @@ class Playback:
                     row["command_revision"] += 1
                 row["revision"] += 1
                 session.save(connection)
-        connection.execute("""
-            INSERT INTO playlist_items (playlist_id, media_id, position, enabled)
-            SELECT ?, ?, COALESCE(MAX(position) + 1, 0), 1
-            FROM playlist_items WHERE playlist_id = ?
-            HAVING COUNT(*) < 1000 AND COUNT(*) FILTER (WHERE media_id = ?) = 0
-        """, (active_id, new_id, active_id, new_id))
+        if add_to_active:
+            connection.execute("""
+                INSERT INTO playlist_items (playlist_id, media_id, position, enabled)
+                SELECT ?, ?, COALESCE(MAX(position) + 1, 0), 1
+                FROM playlist_items WHERE playlist_id = ?
+                HAVING COUNT(*) < 1000 AND COUNT(*) FILTER (WHERE media_id = ?) = 0
+            """, (active_id, new_id, active_id, new_id))
         connection.execute("""
             UPDATE playlists SET edit_revision = edit_revision + 1
             WHERE id IN (SELECT playlist_id FROM playlist_items WHERE media_id = ?)

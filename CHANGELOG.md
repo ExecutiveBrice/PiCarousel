@@ -5,7 +5,7 @@
 ### Fonctionnalités
 
 - Administration mobile hors ligne avec médiathèque, playlists programmées, télécommande et paramètres du Raspberry Pi.
-- API REST versionnée, notifications WebSocket, clés d’intégration révocables et Swagger UI embarqué.
+- API REST versionnée, notifications WebSocket et Swagger UI embarqué. Accès direct à l’administration et à l’API depuis le réseau local.
 - Kiosque Chromium HDMI, transitions, programmation, audio, reprise et liste de secours locale.
 - Hotspot autonome, QR codes locaux, installation native et préparation de paquets hors ligne.
 - Sauvegarde, restauration, retour arrière, diagnostic, watchdog et réglage manuel de l’heure.

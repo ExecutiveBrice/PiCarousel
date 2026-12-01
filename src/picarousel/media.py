@@ -14,10 +14,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from picarousel.catalog import Catalog
-from picarousel.config import Settings
+from picarousel.config import HOTSPOT_ADDRESS, HOTSPOT_HOSTNAME, Settings
 from picarousel.errors import DomainError
 from picarousel.playback import Playback
 
@@ -131,6 +131,27 @@ def _image_thumbnail(source: Path, target: Path) -> str:
     return image_format
 
 
+def _wifi_qr_card(png: bytes) -> bytes:
+    with Image.open(BytesIO(png), formats=["PNG"]) as image:
+        qr = image.convert("RGB").resize((image.width * 2, image.height * 2), Image.Resampling.NEAREST)
+    width = max(qr.width + 48, 620)
+    card = Image.new("RGB", (width, qr.height + 154), "white")
+    card.paste(qr, ((width - qr.width) // 2, 20))
+    draw = ImageDraw.Draw(card)
+    for label, top, size in (
+        (f"http://{HOTSPOT_ADDRESS}", qr.height + 34, 42),
+        (f"http://{HOTSPOT_HOSTNAME}", qr.height + 94, 30),
+    ):
+        try:
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf", size)
+        except OSError:
+            font = ImageFont.load_default(size=size)
+        draw.text((width // 2, top), label, fill="black", font=font, anchor="mt")
+    output = BytesIO()
+    card.save(output, "PNG")
+    return output.getvalue()
+
+
 class MediaLibrary:
     def __init__(self, catalog: Catalog, settings: Settings) -> None:
         self.catalog = catalog
@@ -170,18 +191,23 @@ class MediaLibrary:
             raise
 
     def sync_wifi_qr(self, payload: str, encode: Callable[[str], bytes], playback: Playback) -> bool:
-        digest = hashlib.sha256(payload.encode()).hexdigest()
+        credentials_digest = hashlib.sha256(payload.encode()).hexdigest()
+        digest = f"{credentials_digest}:{HOTSPOT_ADDRESS}:{HOTSPOT_HOSTNAME}"
         with self.catalog.read() as connection:
-            previous = connection.execute("SELECT digest FROM wifi_enrollment WHERE id = 1").fetchone()
-        if previous is not None and previous["digest"] == digest:
+            previous = connection.execute("""
+                SELECT digest, EXISTS (SELECT 1 FROM media WHERE wifi_qr = 1) AS has_image
+                FROM wifi_enrollment WHERE id = 1
+            """).fetchone()
+        refresh_layout = previous is not None and previous["digest"].partition(":")[0] == credentials_digest
+        if refresh_layout and (previous["digest"] == digest or not previous["has_image"]):
             return False
-        image = encode(payload)
+        image = _wifi_qr_card(encode(payload))
         self.check_capacity(len(image))
         with TemporaryDirectory(prefix="import-", dir=self.catalog.staging_dir) as directory:
             qr = self._prepare(Upload("Connexion Wi-Fi.png", BytesIO(image), len(image)),
                                Path(directory), 0, self.settings.max_batch_bytes)
             with playback.lock:
-                return bool(self._publish([qr], (digest, playback)))
+                return bool(self._publish([qr], (digest, playback), refresh_layout=refresh_layout))
 
     def _prepare(self, upload: Upload, directory: Path, index: int, remaining: int) -> PreparedMedia:
         source, thumbnail = directory / f"{index}.part", directory / f"{index}.jpg"
@@ -214,7 +240,8 @@ class MediaLibrary:
         return PreparedMedia(name or f"media.{file_format}", file_format, digest.hexdigest(),
                              size, codec, source, thumbnail)
 
-    def _publish(self, files: list[PreparedMedia], wifi: tuple[str, Playback] | None = None) -> list[sqlite3.Row]:
+    def _publish(self, files: list[PreparedMedia], wifi: tuple[str, Playback] | None = None, *,
+                 refresh_layout: bool = False) -> list[sqlite3.Row]:
         rows = []
         moved: list[Path] = []
         ready_to_commit = False
@@ -225,6 +252,10 @@ class MediaLibrary:
                     "SELECT 1 FROM wifi_enrollment WHERE id = 1 AND digest = ?", (wifi[0],),
                 ).fetchone():
                     return []
+                if wifi is not None:
+                    previous = connection.execute("SELECT id, format FROM media WHERE wifi_qr = 1").fetchone()
+                    if previous is None and refresh_layout:
+                        return []
                 for file in files:
                     if wifi is None:
                         duplicate = connection.execute(
@@ -241,10 +272,8 @@ class MediaLibrary:
                 if wifi is not None:
                     digest, playback = wifi
                     media_id = rows[0]["id"]
-                    previous = connection.execute(
-                        "SELECT id, format FROM media WHERE wifi_qr = 1 AND id != ?", (media_id,)
-                    ).fetchone()
-                    playback.replace_wifi_qr(connection, previous["id"] if previous else None, media_id)
+                    playback.replace_wifi_qr(connection, previous["id"] if previous else None, media_id,
+                                             add_to_active=not refresh_layout)
                     if previous is not None:
                         connection.execute("DELETE FROM media WHERE id = ?", (previous["id"],))
                     connection.execute("""

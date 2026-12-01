@@ -4,7 +4,7 @@
 
 1. Allumer le Raspberry Pi avec son écran HDMI branché.
 2. Scanner l’image **Connexion Wi-Fi** sur l’écran du carrousel et confirmer la connexion au SSID **PiCarousel** ou à son nom personnalisé. L’image se gère depuis la médiathèque et les playlists. Si le téléphone indique que le réseau n’a pas Internet, choisir de rester connecté.
-3. Ouvrir [l’administration du Pi](http://192.168.4.1/) et saisir la clé principale obtenue auprès de l’opérateur. Elle reste en mémoire dans la page jusqu’à la déconnexion ou au rechargement.
+3. Ouvrir [l’administration du Pi](http://192.168.4.1/) pour accéder directement au tableau de bord.
 
 ## Installer l'application
 
@@ -23,9 +23,9 @@
 
 - Utiliser **Tableau de bord** pour le média diffusé, l’espace disque, la température et l’état du Pi.
 - Utiliser **Télécommande** pour jouer, mettre en pause, naviguer, régler le volume ou activer l’écran noir temporaire.
-- Utiliser **Paramètres** pour l’orientation, les réglages par défaut, le hotspot et les clés d’intégration. Après un changement Wi-Fi, se reconnecter au nouveau réseau et confirmer l’essai. Sans confirmation, le Pi revient au profil précédent.
+- Utiliser **Paramètres** pour l’orientation, les réglages par défaut, le hotspot. Après un changement Wi-Fi, se reconnecter au nouveau réseau et confirmer l’essai. Sans confirmation, le Pi revient au profil précédent.
 - Si l’administration ne répond plus, la diffusion locale peut continuer. En cas d’échec d’import, vérifier la progression, la taille et l’espace disque, puis chercher le fichier dans la médiathèque avant de réessayer.
 
 ## API et maintenance
 
-La [documentation locale](http://192.168.4.1/docs) décrit les commandes. [Swagger UI](http://192.168.4.1/swagger) permet d’essayer l’API sans Internet. Transmettre une clé d’intégration dédiée aux applications tierces et réserver la clé principale à l’opérateur. Les commandes de sauvegarde, restauration et diagnostic sont décrites dans le [guide d’installation](INSTALLATION.md).
+La [documentation locale](http://192.168.4.1/docs) décrit les commandes. [Swagger UI](http://192.168.4.1/swagger) permet d’essayer l’API sans Internet. Les commandes de sauvegarde, restauration et diagnostic sont décrites dans le [guide d’installation](INSTALLATION.md).

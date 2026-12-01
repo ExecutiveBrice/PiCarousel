@@ -13,6 +13,7 @@ RuntimeDirectory=picarousel
 RuntimeDirectoryMode=0750
 Environment=PICAROUSEL_RUNTIME_DIR=/run/picarousel
 Environment=TMPDIR=/var/lib/picarousel
+Environment=PICAROUSEL_MANAGE_SYSTEM=true
 EnvironmentFile=-/etc/picarousel/picarousel.env
 ExecStart=/opt/picarousel/.venv/bin/uvicorn picarousel.app:app --host 127.0.0.1 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips 127.0.0.1 --ws websockets-sansio --ws-max-size 16384 --no-access-log
 Restart=always

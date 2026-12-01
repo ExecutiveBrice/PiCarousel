@@ -33,7 +33,7 @@ http {
 CONFIG
 nginx -p "$temp" -c "$temp/nginx.conf" -t
 nginx -p "$temp" -c "$temp/nginx.conf"
-PICAROUSEL_DATA_DIR="$temp/data" PICAROUSEL_API_KEY="test-cle-locale" \
+PICAROUSEL_DATA_DIR="$temp/data" \
     python -m uvicorn picarousel.app:app --host 127.0.0.1 --port 18000 > "$temp/api.log" 2>&1 &
 api_pid=$!
 base=http://127.0.0.1:18080
@@ -42,6 +42,7 @@ for _ in {1..25}; do
     sleep 1
 done
 curl --fail --silent "$base/api/v1/health" > /dev/null
+curl --fail --silent -H 'Host: picarousel.home.arpa' "$base/api/v1/health" > /dev/null
 curl --fail --silent "$base/player" > "$temp/player.html"
 grep -q '/assets/player.js' "$temp/player.html"
 curl --fail --silent "$base/assets/icon.svg" > /dev/null
@@ -53,8 +54,8 @@ import sys
 from PIL import Image
 Image.new("RGB", (4, 4), "red").save(sys.argv[1])
 PY
-curl --fail --silent -H 'X-API-Key: test-cle-locale' -F "files=@$temp/fixture.png" "$base/api/v1/media" > /dev/null
-curl --fail --silent -H 'X-API-Key: test-cle-locale' -H 'Content-Type: application/json' \
+curl --fail --silent -F "files=@$temp/fixture.png" "$base/api/v1/media" > /dev/null
+curl --fail --silent -H 'Content-Type: application/json' \
     -X PUT --data '{"name":"Test","items":[{"media_id":1}]}' "$base/api/v1/playlists/1" > /dev/null
 kill "$api_pid"
 wait "$api_pid" || true

@@ -12,6 +12,7 @@ const script = fs.readFileSync(path.join(web, "assets/admin.js"), "utf8");
 function harness() {
     const elements = new Map();
     const storage = new Map();
+    const listeners = new Map();
     const stub = () => ({textContent: "", addEventListener() {}});
     const runtime = vm.createContext({
         AbortController, DOMException, setTimeout, clearTimeout,
@@ -23,11 +24,11 @@ function harness() {
                 return elements.get(id);
             },
             querySelectorAll: () => [],
-            addEventListener() {},
+            addEventListener(type, handler) { listeners.set(type, handler); },
         },
     });
     vm.runInContext(script, runtime);
-    return {context: runtime, storage, run: (code) => vm.runInContext(code, runtime)};
+    return {context: runtime, storage, listeners, run: (code) => vm.runInContext(code, runtime)};
 }
 
 test("les lots d’import respectent le nombre et la taille configurés", () => {
@@ -41,47 +42,35 @@ test("les lots d’import respectent le nombre et la taille configurés", () => 
     assert.equal(result.totalBytes, 14);
 });
 
-test("l’API conserve la clé en mémoire et privilégie le détail des erreurs", async () => {
+test("l’API répond sans clé et conserve le détail des erreurs", async () => {
     const h = harness();
     h.context.fetch = async (url, options) => {
         assert.equal(url, "/api/v1/media");
-        assert.equal(options.headers["X-API-Key"], "test-key");
+        assert.equal(options.headers, undefined);
         return {ok: false, status: 409, json: async () => ({detail: "Média déjà présent."})};
     };
-    await assert.rejects(h.run(`api("/media", {connection: {key:"test-key", controller: new AbortController()}})`),
+    await assert.rejects(h.run(`api("/media")`),
         /Média déjà présent/);
     assert.equal(h.storage.size, 0);
     assert.equal(h.run('problem(422, {detail: [{msg: "Durée invalide."}]}).message'), "Durée invalide.");
 });
 
-test("l’aperçu du QR Wi-Fi récupère la miniature avec la clé de la session", async () => {
+test("le tableau de bord se charge automatiquement", () => {
     const h = harness();
-    const thumbnail = "/api/v1/media/12/thumbnail";
-    const blob = new Blob(["preview"]);
-    let freed = false;
-    h.context.URL = {
-        createObjectURL(content) {
-            assert.equal(content, blob);
-            return "blob:preview";
-        },
-        revokeObjectURL(url) {
-            assert.equal(url, "blob:preview");
-            freed = true;
-        },
-    };
-    h.context.fetch = async (url, options) => {
-        assert.equal(url, thumbnail);
-        assert.equal(options.headers["X-API-Key"], "main-key");
-        return {ok: true, status: 200, blob: async () => blob};
-    };
-    const src = await h.run(`(async () => {
-        session = {key: "main-key", controller: new AbortController()};
-        const image = {dataset: {}, isConnected: true, removeAttribute() {}, async decode() {}};
-        await setPreview(image, ${JSON.stringify(thumbnail)}, true);
+    h.run('openTab = (name) => { opened = name; return Promise.resolve(); }; var opened;');
+    h.listeners.get("DOMContentLoaded")();
+    assert.equal(h.run("opened"), "dashboard");
+    assert.doesNotMatch(html, /id="(?:login-form|logout|keys-form)"/);
+});
+
+test("l’aperçu du QR Wi-Fi utilise directement la miniature", () => {
+    const h = harness();
+    const src = h.run(`(() => {
+        const image = {dataset: {}};
+        setPreview(image, "/api/v1/media/12/thumbnail");
         return image.src;
     })()`);
-    assert.equal(src, "blob:preview");
-    assert.ok(freed);
+    assert.equal(src, "/api/v1/media/12/thumbnail");
 });
 
 test("les ressources et le viewport de l’administration sont locaux", () => {

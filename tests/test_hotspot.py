@@ -244,7 +244,7 @@ def test_timer_failure_and_invalid_privileged_requests_leave_network_unchanged(n
             hotspot.dispatch(payload)
 
 
-def test_settings_qr_is_limited_to_owner(client, auth, monkeypatch):
+def test_settings_qr_is_available_without_credentials(client, monkeypatch):
     payloads = []
     monkeypatch.setattr(LocalSystem, "hotspot_exchange", staticmethod(
         lambda operation: {"ssid": "Pi;Test", "password": 'Secret:Test"'}
@@ -258,8 +258,8 @@ def test_settings_qr_is_limited_to_owner(client, auth, monkeypatch):
     monkeypatch.setattr("picarousel.administration.subprocess.run", qr)
     for kind in ("wifi", "admin"):
         url = f"/api/v1/settings/hotspot/qr/{kind}"
-        assert client.get(url).status_code == 401
-        result = client.get(url, headers=auth)
+        result = client.get(url)
+        assert result.status_code == 200
         assert result.headers["content-type"] == "image/png"
         assert result.headers["cache-control"] == "no-store"
     wifi = b'WIFI:T:WPA;S:Pi\\;Test;P:Secret\\:Test\\";;'

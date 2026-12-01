@@ -19,8 +19,8 @@
         </header>
         <p>Les routes ci-dessous commencent par <code>/api/v1</code>. Depuis le hotspot, utilisez l’adresse <code>http://192.168.4.1</code>.</p>
         <section>
-            <h2>Authentification</h2>
-            <p>Envoyez la clé configurée sur le Pi dans l’en-tête <code>X-API-Key</code> pour la médiathèque, la gestion des playlists, les commandes, l’état du lecteur et le WebSocket externe. Pour REST, une clé absente ou invalide reçoit <code>401</code>. Une installation sans clé configurée renvoie <code>503</code> pour les opérations d’administration.</p>
+            <h2>Accès local</h2>
+            <p>Tout client qui accède au site local peut gérer les médias, les playlists, la lecture et les réglages, sans clé API.</p>
         </section>
         <section>
             <h2>Lecture publique</h2>
@@ -82,15 +82,13 @@
                 <li><code>PUT /settings/hostname</code> et <code>PUT /settings/hotspot</code> modifient le système local lorsqu’il autorise ces opérations. <code>GET /settings/hotspot</code> renvoie le profil, le SSID, l’adresse et l’état. Le mot de passe reste hors de la réponse.</li>
                 <li><code>PUT /settings/hotspot</code> renvoie l’identifiant d’un essai. Reconnectez-vous au point d’accès puis envoyez le <code>trial_id</code> à <code>POST /settings/hotspot/confirm</code>. Le profil précédent revient automatiquement sans confirmation.</li>
                 <li><code>GET /settings/hotspot/qr/wifi</code> retourne le QR de connexion Wi-Fi. <code>GET /settings/hotspot/qr/admin</code> retourne le QR de l’URL locale.</li>
-                <li><code>GET /settings/api-keys</code>, <code>POST /settings/api-keys</code> et <code>DELETE /settings/api-keys/{key_id}</code> listent, créent et révoquent les clés d’intégration.</li>
             </ul>
-            <p>Les routes <code>/settings</code> exigent la clé principale. Le secret d’une clé d’intégration est fourni par la réponse de création.</p>
         </section>
         <section>
             <h2>Notifications WebSocket</h2>
-            <p>Connectez un client capable d’envoyer <code>X-API-Key</code> à <code>ws://192.168.4.1/api/v1/events</code>. Le serveur envoie <code>{"type":"ready"}</code> après connexion et <code>{"type":"changed"}</code> après validation des modifications. Relisez les ressources REST au signal <code>ready</code> ou <code>changed</code>. Les signaux rapprochés peuvent être regroupés.</p>
+            <p>Connectez un client à <code>ws://192.168.4.1/api/v1/events</code>. Le serveur envoie <code>{"type":"ready"}</code> après connexion et <code>{"type":"changed"}</code> après validation des modifications. Relisez les ressources REST au signal <code>ready</code> ou <code>changed</code>. Les signaux rapprochés peuvent être regroupés.</p>
             <p>Le navigateur du kiosque utilise <code>GET /kiosk/state</code>, <code>POST /kiosk/advance</code>, <code>POST /kiosk/report</code> et le WebSocket <code>/kiosk/events</code> depuis la boucle locale du Pi. <code>GET /player/state</code> renvoie le dernier état confirmé à l’écran dans <code>displayed</code> lorsqu’il est disponible.</p>
-            <p>Le QR Wi-Fi figure dans la médiathèque et dans les playlists qui le diffusent. Les objets médias l’identifient avec <code>wifi_qr</code>. La playlist publique l’exclut et le téléchargement de l’image ou de sa miniature exige la clé principale ou la boucle locale.</p>
+            <p>Le QR Wi-Fi figure dans la médiathèque et dans les playlists qui le diffusent. Les objets médias l’identifient avec <code>wifi_qr</code>. La playlist publique l’exclut et la médiathèque donne accès à l’image et à sa miniature.</p>
         </section>
     </main>
 </body>

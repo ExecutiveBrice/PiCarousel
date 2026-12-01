@@ -14,7 +14,7 @@ PiCarousel transforme un Raspberry Pi relié en HDMI en afficheur autonome. Une 
 | Diffusion | Boucler en mode séquentiel ou aléatoire. Choisir une coupe directe, un fondu ou un glissement. L’ajustement, le fond et le son sont réglables par playlist. Le viewport couvre les écrans portrait et paysage. |
 | Pilotage | Démarrer, mettre en pause, reprendre, passer au média suivant ou précédent et afficher immédiatement un média prioritaire. À sa fin, retrouver la position et le mode de lecture précédents. |
 | Résilience | Continuer avec les médias locaux non programmés quand l’API ou l’horloge est indisponible. Reprendre à partir du manifeste de secours après un redémarrage du kiosque. Sauter les médias illisibles, afficher l’attente si la file est vide et se resynchroniser après reconnexion. |
-| Intégrations | Proposer une API REST versionnée et un WebSocket de notifications. Protéger les opérations de gestion et de contrôle par clé API. |
+| Intégrations | Proposer une API REST versionnée et un WebSocket de notifications. Donner accès à la gestion et au contrôle depuis le réseau local sans clé API. |
 | Administration mobile | Importer et gérer les médias, composer les playlists, suivre le Pi et télécommander le kiosque depuis le navigateur du smartphone. Les réglages système requièrent un Pi configuré pour autoriser ces opérations. |
 | Autonomie | Fournir DHCP, Wi-Fi, interface, API et lecteur à partir du Pi. Démarrer les services et le kiosque à la mise sous tension. |
 
@@ -32,9 +32,9 @@ Le contrat complet des routes REST est exposé par `/openapi.json`. La page loca
 ## Critères de recette sur Raspberry Pi
 
 1. Démarrer à froid avec HDMI raccordé, Ethernet débranché et sans réseau Wi-Fi externe. Le SSID `PiCarousel` apparaît et Chromium affiche `/player` automatiquement.
-2. Sur une installation neuve, scanner l’image **Connexion Wi-Fi**, ajoutée automatiquement à la playlist active. Confirmer la connexion du smartphone au hotspot et vérifier qu’il obtient une adresse IPv4. Ouvrir `http://192.168.4.1/` et la documentation locale.
+2. Sur une installation neuve, scanner l’image **Connexion Wi-Fi**, ajoutée automatiquement à la playlist active. Confirmer la connexion du smartphone au hotspot et vérifier qu’il obtient une adresse IPv4. Ouvrir `http://192.168.4.1/` puis `http://picarousel.home.arpa/`, affichés sous le QR.
 3. Importer via l’API un JPEG, un GIF animé et un MP4 H.264. Réordonner la playlist avec l’image **Connexion Wi-Fi**, puis la retirer. Vérifier le cadrage HDMI, le fondu, l’animation et la boucle.
-4. Appeler pause, reprise, suivant, précédent et affichage prioritaire depuis un client REST tiers. Observer la notification WebSocket et vérifier la reprise de la playlist sur l’écran. Refaire une requête de gestion avec une clé absente ou invalide et vérifier son rejet.
+4. Appeler pause, reprise, suivant, précédent et affichage prioritaire depuis un client REST tiers. Observer la notification WebSocket et vérifier la reprise de la playlist sur l’écran. Vérifier que les commandes fonctionnent depuis le hotspot sans clé API.
 5. Redémarrer l’API pendant la lecture. Vérifier la reconnexion du lecteur, la persistance du catalogue et de l’état logique après redémarrage du Pi, et le comportement si un fichier est illisible.
 6. Répéter sur Pi 3 B+, 4 et 5. Mesurer CPU, mémoire et fluidité pendant au moins 30 minutes sur le Pi 3 B+ avec des vidéos jusqu’à 1080p à 30 images/s. Fixer un budget de ressources d’après les mesures.
 

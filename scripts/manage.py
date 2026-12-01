@@ -39,6 +39,7 @@ KIOSK_HOME = Path("/var/lib/picarousel-kiosk")
 ACTIVE = APP / ".venv"
 HOTSPOT = Path("/usr/libexec/picarousel-hotspot")
 HOTSPOT_DATA = Path("/var/lib/picarousel-hotspot")
+HOTSPOT_DNS = Path("/etc/NetworkManager/dnsmasq-shared.d/picarousel.conf")
 ENV_FILE = CONFIG / "picarousel.env"
 STATE = CONFIG / "deployment.json"
 API = "picarousel.service"
@@ -151,7 +152,8 @@ def platform() -> dict:
 
 def managed_files() -> list[Path]:
     return [
-        VHOST, SITE_LINK, DEFAULT_SITE, LIGHTDM, DISPLAY_ALIAS, SLEEP, NGINX_RESTART, NM_RESTART, KIOSK_UNIT, POLKIT, HOTSPOT,
+        VHOST, SITE_LINK, DEFAULT_SITE, LIGHTDM, DISPLAY_ALIAS, SLEEP, NGINX_RESTART, NM_RESTART, KIOSK_UNIT, POLKIT,
+        HOTSPOT, HOTSPOT_DNS,
         *DESKTOPS, *(SYSTEM_UNITS / unit for unit in UNITS),
         CONFIG / "lightdm.conf", CONFIG / "labwc/autostart", CONFIG / "labwc/shutdown",
         APP / "bin/start-kiosk", APP / "bin/kiosk-session", APP / "bin/kiosk-watchdog.py", STATE,
@@ -317,18 +319,13 @@ def account_permissions(path: Path) -> None:
     run("setfacl", "-m", "u:www-data:--x", path, originals)
 
 
-def api_key() -> str:
-    secret = None
+def validate_data_dir() -> None:
+    if not ENV_FILE.exists():
+        return
     for line in ENV_FILE.read_text().splitlines():
         key, sep, value = line.partition("=")
         if key.strip() == "PICAROUSEL_DATA_DIR" and sep and shlex.split(value) != [str(DATA)]:
             raise DeploymentError(f"Cet installateur utilise le répertoire {DATA}. Migrez la configuration personnalisée d’abord.")
-        if key.strip() == "PICAROUSEL_API_KEY" and sep:
-            values = shlex.split(value)
-            secret = values[0] if len(values) == 1 else None
-    if not secret:
-        raise DeploymentError("Clé API absente de /etc/picarousel/picarousel.env.")
-    return secret
 
 
 def graphics(requested: str) -> str:
@@ -392,10 +389,9 @@ def service_active(unit: str) -> bool:
     return run("systemctl", "is-active", "--quiet", unit, check=False).returncode == 0
 
 
-def request(path: str, key=None) -> bytes:
-    headers = {"X-API-Key": key} if key else {}
+def request(path: str) -> bytes:
     # Les variables proxy du système ne s’appliquent jamais au loopback.
-    with build_opener(ProxyHandler({})).open(Request("http://127.0.0.1" + path, headers=headers), timeout=3) as response:
+    with build_opener(ProxyHandler({})).open(Request("http://127.0.0.1" + path), timeout=3) as response:
         return response.read()
 
 
@@ -422,13 +418,12 @@ def verify_kiosk() -> None:
 
 
 def generate_enrollment() -> None:
-    key = api_key()
-    hotspot = json.loads(request("/api/v1/settings/hotspot", key))
+    hotspot = json.loads(request("/api/v1/settings/hotspot"))
     if not hotspot["active"]:
         raise DeploymentError("Le profil Wi-Fi n’est pas actif sur 192.168.4.1.")
     root_directory(CONFIG / "enrollment", 0o700)
     for kind in ("wifi", "admin"):
-        image = request(f"/api/v1/settings/hotspot/qr/{kind}", key)
+        image = request(f"/api/v1/settings/hotspot/qr/{kind}")
         if not image.startswith(b"\x89PNG\r\n\x1a\n"):
             raise DeploymentError("Impossible de vérifier le QR code local.")
         write(CONFIG / "enrollment" / f"{kind}.png", image, 0o600)
@@ -490,10 +485,7 @@ def install_or_update(args, target: dict) -> None:
     root_directory(CONFIG)
     root_directory(BACKUPS, 0o700)
     root_directory(DATA, 0o750)
-    if not ENV_FILE.exists():
-        write(ENV_FILE, f"PICAROUSEL_API_KEY={secrets.token_urlsafe(32)}\n", 0o600)
-    ENV_FILE.chmod(0o600)
-    api_key()
+    validate_data_dir()
     candidate = release(bundle)
 
     record = BACKUPS / ("deployment-" + stamp())
@@ -572,7 +564,7 @@ def install_or_update(args, target: dict) -> None:
             activate_app()
         raise
     print("PiCarousel est disponible sur http://192.168.4.1/. Redémarrez pour ouvrir le kiosque.")
-    print("Clé API et QR codes : /etc/picarousel/picarousel.env et /etc/picarousel/enrollment/")
+    print("QR codes : /etc/picarousel/enrollment/")
 
 
 def set_enabled(unit: str, enabled: bool) -> None:
@@ -675,8 +667,7 @@ def quiesced():
 
 
 def backup(destination: Path | None) -> None:
-    if ENV_FILE.exists():
-        api_key()
+    validate_data_dir()
     root_directory(BACKUPS, 0o700)
     destination = destination or BACKUPS / f"data-{stamp()}.tar.gz"
     if destination.resolve().is_relative_to(DATA.resolve()):
@@ -687,7 +678,7 @@ def backup(destination: Path | None) -> None:
 
 
 def restore(archive: Path) -> None:
-    api_key()
+    validate_data_dir()
     before = previous_data()
     was_running = service_active(API)
     run("systemctl", "stop", API)
@@ -765,7 +756,7 @@ def diagnostic() -> None:
     except (OSError, ValueError, DeploymentError):
         print("Contrôle de santé de l’API en échec via Nginx.")
     try:
-        status = json.loads(request("/api/v1/settings/diagnostic", api_key()))
+        status = json.loads(request("/api/v1/settings/diagnostic"))
         print(json.dumps(status, ensure_ascii=False, indent=2))
     except (OSError, ValueError, DeploymentError):
         print("Diagnostic de l’API indisponible via Nginx.")

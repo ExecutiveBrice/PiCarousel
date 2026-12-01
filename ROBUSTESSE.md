@@ -24,7 +24,7 @@ PiCarousel sépare la diffusion HDMI de l’administration. Nginx sert la page k
 
 ## Vérifier l’état du Pi
 
-Le diagnostic JSON est disponible à `GET /api/v1/settings/diagnostic` avec la clé principale. Il indique l’accès au catalogue, l’état lecture seule, l’espace disponible et la réserve, le blocage des imports, la température, la confiance dans l’horloge, l’état du hotspot, la présence du manifeste et le dernier signal du kiosque reçu par l’API. La commande `sudo ./scripts/diagnostic.sh` affiche également l’état des services et vérifie la base avec SQLite.
+Le diagnostic JSON est disponible à `GET /api/v1/settings/diagnostic`. Il indique l’accès au catalogue, l’état lecture seule, l’espace disponible et la réserve, le blocage des imports, la température, la confiance dans l’horloge, l’état du hotspot, la présence du manifeste et le dernier signal du kiosque reçu par l’API. La commande `sudo ./scripts/diagnostic.sh` affiche également l’état des services et vérifie la base avec SQLite.
 
 La réserve est réglable avec `PICAROUSEL_DISK_RESERVE_BYTES` dans `/etc/picarousel/picarousel.env`. Le nouveau seuil est lu au redémarrage de l’API. Une réserve préserve de la place pour les opérations courantes de l’application. Les écritures provenant des autres services sont indépendantes de ce seuil.
 
@@ -32,7 +32,7 @@ Les journaux systemd sont conservés en RAM avec rotation, cible de 24 Mio et se
 
 ## Régler l’heure hors ligne
 
-Dans **Paramètres → Date et heure du Pi**, renseigner l’heure locale du téléphone et enregistrer avec la clé principale. Ce réglage désactive la synchronisation réseau et met à jour l’horloge matérielle lorsqu’elle est disponible. La confirmation manuelle reste valable pour le démarrage courant. Au démarrage suivant, la programmation exige une source reconnue, comme une horloge matérielle utilisée au démarrage ou un signal de synchronisation de systemd-timesyncd. Une heure plausible fournie par une RTC peut malgré tout être erronée. Avant un événement, vérifier l’heure affichée sur la page après un démarrage hors ligne. [Documentation de timedatectl](https://www.freedesktop.org/software/systemd/man/latest/timedatectl.html)
+Dans **Paramètres → Date et heure du Pi**, renseigner l’heure locale du téléphone et enregistrer. Ce réglage désactive la synchronisation réseau et met à jour l’horloge matérielle lorsqu’elle est disponible. La confirmation manuelle reste valable pour le démarrage courant. Au démarrage suivant, la programmation exige une source reconnue, comme une horloge matérielle utilisée au démarrage ou un signal de synchronisation de systemd-timesyncd. Une heure plausible fournie par une RTC peut malgré tout être erronée. Avant un événement, vérifier l’heure affichée sur la page après un démarrage hors ligne. [Documentation de timedatectl](https://www.freedesktop.org/software/systemd/man/latest/timedatectl.html)
 
 ## Sauvegarde et reprise
 

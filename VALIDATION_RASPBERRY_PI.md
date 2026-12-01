@@ -5,7 +5,7 @@ Remplir une fiche par combinaison Pi 3 B+, Pi 4 et Pi 5. Consigner le modèle, l
 ## Installation et droits
 
 - [ ] Installer sur une carte vierge sous Raspberry Pi OS Bookworm ou supérieur **arm64**. Tester l’installation connectée et l’installation depuis un paquet hors ligne correspondant à l’image.
-- [ ] Relancer l’installation et vérifier la conservation du catalogue, des clés et du hotspot. Valider Wayland/labwc et X11 sur les configurations proposées.
+- [ ] Relancer l’installation et vérifier la conservation du catalogue et du hotspot. Valider Wayland/labwc et X11 sur les configurations proposées.
 - [ ] Vérifier `nginx -t`, les services systemd, le socket privilégié, les permissions du fichier d’environnement, de la base et des archives. Vérifier les UID non root des processus FastAPI et Chromium.
 - [ ] Vérifier les ACL Nginx et les restrictions loopback des ressources de secours. Vérifier qu’un appareil hors du réseau autorisé ne peut pas accéder au site.
 - [ ] Débrancher Ethernet et toute connexion Internet. Refaire la recette depuis Android et iOS, puis depuis Windows ou macOS si utilisés sur l’événement. [Recette réseau](NETWORK_VALIDATION.md)

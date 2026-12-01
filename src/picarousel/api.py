@@ -1,22 +1,20 @@
 import asyncio
 import errno
 import logging
-import secrets
 import sqlite3
 import time
 from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, datetime
 from typing import Annotated, Literal, TypeVar
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response, Security, WebSocket
+from fastapi import APIRouter, Depends, Header, Path, Query, Request, Response, WebSocket
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
-from fastapi.security import APIKeyHeader
 from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import ClientDisconnect, HTTPConnection
 from starlette.datastructures import UploadFile
 
-from picarousel.administration import CreatedKey, HostnameInput, HotspotConfirmation, HotspotInput, HotspotStatus, KeyInfo, KeyName, SystemStatus, key_digest
+from picarousel.administration import HostnameInput, HotspotConfirmation, HotspotInput, HotspotStatus, SystemStatus
 from picarousel.catalog import MEDIA_TYPES, Catalog
 from picarousel.config import MAX_UPLOAD_FILES, Settings
 from picarousel.errors import DomainError
@@ -32,7 +30,6 @@ from picarousel.resilience import EARLIEST, LATEST, temperature
 router = APIRouter(prefix="/api/v1")
 public_files = APIRouter()
 logger = logging.getLogger(__name__)
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False, description="Clé d’administration locale.")
 ResourceId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 T = TypeVar("T")
 LOOPBACK = {"127.0.0.1", "::1", "localhost"}
@@ -43,45 +40,25 @@ PRIVATE_MEDIA_HEADERS = {"Cache-Control": "no-store", "Cross-Origin-Resource-Pol
 
 def errors(*codes: int) -> dict:
     descriptions = {
-        400: "Formulaire d’import invalide", 401: "Clé API absente ou invalide",
+        400: "Formulaire d’import invalide",
         403: "Endpoint réservé au kiosque local", 404: "Ressource introuvable",
         408: "Délai de réception dépassé", 409: "Conflit avec l’état actuel", 413: "Taille maximale dépassée",
         415: "Format ou contenu média non pris en charge",
-        503: "Clé API, catalogue ou outil local indisponible", 507: "Espace disque insuffisant",
+        503: "Catalogue ou outil local indisponible", 507: "Espace disque insuffisant",
     }
     return {code: {"model": ApiError, "description": descriptions[code]} for code in codes}
-
-
-def authorized(settings: Settings, key: str | None) -> bool:
-    configured = settings.api_key.get_secret_value() if settings.api_key is not None else ""
-    return bool(configured and key and secrets.compare_digest(configured.encode(), key.encode()))
-
-
-def require_key(
-    request: Request,
-    response: Response,
-    key: Annotated[str | None, Security(api_key_header)],
-) -> None:
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and not same_origin(request):
-        raise DomainError(403, "Origine de la requête refusée.")
-    settings: Settings = request.app.state.settings
-    if settings.api_key is None or not settings.api_key.get_secret_value():
-        raise DomainError(503, "Configurez la clé API pour activer l’administration.")
-    if not authorized(settings, key) and not request.app.state.api_keys.accepts(key):
-        raise HTTPException(401, "Clé API absente ou invalide.", headers={"Cache-Control": "no-store"})
-    response.headers["Cache-Control"] = "no-store"
-
-
-
-def require_owner(request: Request, key: Annotated[str | None, Security(api_key_header)]) -> None:
-    if not authorized(request.app.state.settings, key):
-        raise DomainError(403, "Cette opération exige la clé principale de PiCarousel.")
 
 
 def same_origin(connection: HTTPConnection) -> bool:
     origin = connection.headers.get("origin")
     scheme = {"ws": "http", "wss": "https"}.get(connection.url.scheme, connection.url.scheme)
     return origin is None or origin == f"{scheme}://{connection.url.netloc}"
+
+
+def prepare_admin_request(request: Request, response: Response) -> None:
+    if request.method not in {"GET", "HEAD", "OPTIONS"} and not same_origin(request):
+        raise DomainError(403, "Origine de la requête refusée.")
+    response.headers["Cache-Control"] = "no-store"
 
 
 def is_local_kiosk(connection: HTTPConnection) -> bool:
@@ -95,8 +72,8 @@ def require_kiosk(request: Request) -> None:
         raise DomainError(403, "Le kiosque est accessible uniquement depuis le Raspberry Pi.")
 
 
-admin = APIRouter(dependencies=[Depends(require_key)], responses={
-    **errors(401, 503), 403: {"model": ApiError, "description": "Opération ou origine refusée"},
+admin = APIRouter(dependencies=[Depends(prepare_admin_request)], responses={
+    **errors(503), 403: {"model": ApiError, "description": "Origine de la requête refusée"},
 })
 kiosk = APIRouter(prefix="/kiosk", dependencies=[Depends(require_kiosk)], responses=errors(403, 503))
 
@@ -140,12 +117,6 @@ def file_responses(mime_types) -> dict:
     }
 
 
-def can_read_media(request: Request, media: sqlite3.Row) -> bool:
-    return not media["wifi_qr"] or is_local_kiosk(request) or authorized(
-        request.app.state.settings, request.headers.get("X-API-Key"),
-    )
-
-
 @public_files.get(
     "/media/{media_id}", response_class=FileResponse, tags=["Lecture publique"],
     responses=file_responses(MEDIA_TYPES.values()),
@@ -153,10 +124,10 @@ def can_read_media(request: Request, media: sqlite3.Row) -> bool:
 def media_content(
     media_id: ResourceId, request: Request,
 ) -> FileResponse:
-    """Récupère un média local avec prise en charge de Range. Le QR Wi-Fi exige la clé principale ou le kiosque local."""
+    """Récupère un média local avec prise en charge de Range."""
     catalog: Catalog = request.app.state.catalog
     media = catalog.get_media(media_id)
-    if media is not None and can_read_media(request, media):
+    if media is not None:
         path = catalog.media_path(media_id, media["format"])
         if catalog.is_regular_file(path):
             return FileResponse(path, media_type=MEDIA_TYPES[media["format"]],
@@ -170,11 +141,11 @@ def media_content(
     responses=file_responses(["image/jpeg"]),
 )
 def media_thumbnail(media_id: ResourceId, request: Request) -> FileResponse:
-    """Récupère la miniature JPEG. Celle du QR Wi-Fi exige la clé principale ou le kiosque local."""
+    """Récupère la miniature JPEG."""
     catalog: Catalog = request.app.state.catalog
     path = catalog.thumbnail_path(media_id)
     media = catalog.get_media(media_id)
-    if media is not None and can_read_media(request, media) and catalog.is_regular_file(path):
+    if media is not None and catalog.is_regular_file(path):
         headers = {"X-Content-Type-Options": "nosniff"}
         if media["wifi_qr"]:
             headers.update(PRIVATE_MEDIA_HEADERS)
@@ -391,19 +362,17 @@ def system_status(request: Request) -> SystemStatus:
     return request.app.state.system.status()
 
 
-owner = APIRouter(prefix="/settings", dependencies=[Depends(require_owner)], responses={
-    403: {"model": ApiError, "description": "Clé principale requise"},
-})
+settings_router = APIRouter(prefix="/settings")
 
 
-@owner.get("/clock", tags=["Paramètres"])
+@settings_router.get("/clock", tags=["Paramètres"])
 def get_clock(request: Request) -> ClockStatus:
     """Indique si l’horloge peut servir à la programmation."""
     now = datetime.now(UTC)
     return ClockStatus(datetime=now, trusted=request.app.state.clock.trusted(now))
 
 
-@owner.put("/clock", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
+@settings_router.put("/clock", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
 async def set_clock(request: Request, value: ClockInput) -> ClockStatus:
     """Règle manuellement l’heure système. Cette opération désactive la synchronisation NTP."""
     stamp = value.datetime
@@ -416,7 +385,7 @@ async def set_clock(request: Request, value: ClockInput) -> ClockStatus:
     return get_clock(request)
 
 
-@owner.get("/diagnostic", tags=["Système"])
+@settings_router.get("/diagnostic", tags=["Système"])
 def diagnostic(request: Request) -> SystemDiagnostic:
     """Retourne les états dégradés, même si SQLite ne répond plus."""
     state = request.app.state
@@ -446,37 +415,37 @@ def diagnostic(request: Request) -> SystemDiagnostic:
     )
 
 
-@owner.get("/display", tags=["Paramètres"])
+@settings_router.get("/display", tags=["Paramètres"])
 def get_display(request: Request) -> DisplaySettings:
     """Retourne l’orientation et les réglages de diffusion par défaut."""
     return request.app.state.playback.display_settings()
 
 
-@owner.put("/display", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(413, 507))
+@settings_router.put("/display", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(413, 507))
 async def put_display(request: Request, settings: DisplaySettings) -> DisplaySettings:
     """Enregistre les réglages d’affichage."""
     return await mutate(request, request.app.state.playback.set_display_settings, settings, publish=True)
 
 
-@owner.put("/hostname", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(413))
+@settings_router.put("/hostname", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(413))
 def put_hostname(request: Request, options: HostnameInput) -> HostnameInput:
     """Modifie le nom système du Raspberry Pi."""
     return request.app.state.system.rename(options.hostname)
 
 
-@owner.get("/hotspot", tags=["Paramètres"])
+@settings_router.get("/hotspot", tags=["Paramètres"])
 def get_hotspot(request: Request) -> HotspotStatus:
     """Retourne le profil NetworkManager et son SSID."""
     return request.app.state.system.hotspot()
 
 
-@owner.put("/hotspot", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
+@settings_router.put("/hotspot", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
 def put_hotspot(request: Request, options: HotspotInput) -> HotspotStatus:
     """Planifie un essai du nouveau réseau avec retour arrière automatique."""
     return request.app.state.system.configure_hotspot(options)
 
 
-@owner.post("/hotspot/confirm", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
+@settings_router.post("/hotspot/confirm", tags=["Paramètres"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413))
 async def confirm_hotspot(request: Request, confirmation: HotspotConfirmation) -> HotspotStatus:
     """Confirme l’essai du hotspot après reconnexion."""
     state = request.app.state
@@ -488,7 +457,7 @@ async def confirm_hotspot(request: Request, confirmation: HotspotConfirmation) -
     return result
 
 
-@owner.get("/hotspot/qr/{kind}", tags=["Paramètres"], responses={
+@settings_router.get("/hotspot/qr/{kind}", tags=["Paramètres"], responses={
     200: {"description": "QR code PNG", "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
     **errors(404, 409),
 })
@@ -498,28 +467,7 @@ def hotspot_qr(request: Request, kind: Literal["wifi", "admin"]) -> Response:
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
-@owner.get("/api-keys", tags=["Paramètres"])
-def list_keys(request: Request) -> list[KeyInfo]:
-    """Liste les clés d’intégration sans leur secret."""
-    return request.app.state.api_keys.list()
-
-
-@owner.post("/api-keys", tags=["Paramètres"], status_code=201, max_body_size=PLAYER_BODY_BYTES,
-            responses=errors(413, 507))
-def create_key(request: Request, key: KeyName) -> CreatedKey:
-    """Crée une clé d’intégration et retourne son secret une seule fois."""
-    return request.app.state.api_keys.create(key.name)
-
-
-@owner.delete("/api-keys/{key_id}", tags=["Paramètres"], status_code=204, responses=errors(404, 507))
-async def revoke_key(request: Request, key_id: ResourceId) -> Response:
-    """Révoque une clé d’intégration."""
-    digest = await run_in_threadpool(request.app.state.api_keys.revoke, key_id)
-    request.app.state.events.revoke(digest)
-    return Response(status_code=204)
-
-
-admin.include_router(owner)
+admin.include_router(settings_router)
 
 
 @kiosk.get("/state", tags=["Kiosque"])
@@ -556,26 +504,10 @@ def kiosk_report(request: Request, report: ScreenReport,
 
 @router.websocket("/events")
 async def events(websocket: WebSocket) -> None:
-    state = websocket.app.state
-    key = websocket.headers.get("x-api-key")
-    if not state.settings.api_key or not state.settings.api_key.get_secret_value() or not same_origin(websocket):
+    if not same_origin(websocket):
         await websocket.close(code=1008)
         return
-    digest = None
-    if not authorized(state.settings, key):
-        try:
-            while True:
-                revision = state.events.key_revision
-                if not await run_in_threadpool(state.api_keys.accepts, key):
-                    await websocket.close(code=1008)
-                    return
-                if revision == state.events.key_revision:
-                    break
-        except sqlite3.Error:
-            await websocket.close(code=1013)
-            return
-        digest = key_digest(key)
-    await state.events.stream(websocket, digest=digest)
+    await websocket.app.state.events.stream(websocket)
 
 
 @router.websocket("/kiosk/events")

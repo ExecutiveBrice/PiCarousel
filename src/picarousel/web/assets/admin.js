@@ -10,15 +10,13 @@ function text(id, value) {
 }
 const rules = {maxFile: 128 * 1024 ** 2, maxBatch: 256 * 1024 ** 2, maxCount: 8};
 const states = {playing: "Diffusion en cours", paused: "En pause", idle: "En attente"};
-let session = null;
 let tab = "dashboard";
 let library = [];
 let playlists = [];
 let draft = null;
 let dragIndex = null;
-let polling = null;
+let polling = false;
 let refreshTimer;
-let uploadRequest = null;
 let volumeDirty = false;
 let hotspotStatus = null;
 let hotspotTimer;
@@ -32,11 +30,11 @@ function el(tag, value = "", className = "") {
     return node;
 }
 
-function feedback(message = "", error = false, id = "feedback") {
-    text(id, message);
-    $(id).classList.toggle("error", error);
-    if (error && id === "feedback") {
-        $(id).scrollIntoView({block: "nearest"});
+function feedback(message = "", error = false) {
+    text("feedback", message);
+    $("feedback").classList.toggle("error", error);
+    if (error) {
+        $("feedback").scrollIntoView({block: "nearest"});
     }
 }
 
@@ -47,71 +45,38 @@ function problem(status, body) {
     return Object.assign(new Error(message), {status});
 }
 
-async function api(path, {method = "GET", data, connection = session, blob = false} = {}) {
-    if (!connection) {
-        throw new Error("Connectez-vous pour continuer.");
-    }
+async function api(path, {method = "GET", data, blob = false} = {}) {
     const request = new AbortController();
-    const disconnect = () => request.abort();
-    if (connection.controller.signal.aborted) {
-        disconnect();
-    } else {
-        connection.controller.signal.addEventListener("abort", disconnect, {once: true});
-    }
     const timeout = setTimeout(() => request.abort(new DOMException("Délai dépassé.", "TimeoutError")), 12000);
     try {
         const response = await fetch("/api/v1" + path, {
             method, cache: "no-store", signal: request.signal,
-            headers: {"X-API-Key": connection.key, ...(data === undefined ? {} : {"Content-Type": "application/json"})},
+            headers: data === undefined ? undefined : {"Content-Type": "application/json"},
             body: data === undefined ? undefined : JSON.stringify(data),
         });
-        if (response.status === 401 && session === connection) {
-            logout("La clé API est invalide ou a été révoquée.");
-        }
         if (!response.ok) {
             throw problem(response.status, await response.json().catch(() => null));
         }
         return response.status === 204 ? null : blob ? await response.blob() : await response.json();
     } finally {
         clearTimeout(timeout);
-        connection.controller.signal.removeEventListener("abort", disconnect);
     }
 }
 
 function onError(error) {
-    if (error.name !== "AbortError" && session) {
+    if (error.name !== "AbortError") {
         const detail = error.name === "TimeoutError" ? "Le Raspberry Pi met trop de temps à répondre."
             : error instanceof TypeError ? "Connexion interrompue. Vérifiez le Wi-Fi du Raspberry Pi." : error.message;
         feedback(detail, true);
     }
 }
 
-async function setPreview(image, source, wifiQr = false) {
+function setPreview(image, source) {
     image.dataset.source = source ?? "";
-    if (!source) {
-        image.removeAttribute("src");
-        return;
-    }
-    if (!wifiQr) {
+    if (source) {
         image.src = source;
-        return;
-    }
-    image.removeAttribute("src");
-    const connection = session;
-    try {
-        const content = await api(source.slice("/api/v1".length), {blob: true, connection});
-        if (session !== connection || image.dataset.source !== source || !image.isConnected) return;
-        const url = URL.createObjectURL(content);
-        image.src = url;
-        try {
-            await image.decode();
-        } finally {
-            URL.revokeObjectURL(url);
-        }
-    } catch {
-        if (session === connection && image.dataset.source === source && image.isConnected) {
-            image.dispatchEvent(new Event("error"));
-        }
+    } else {
+        image.removeAttribute("src");
     }
 }
 
@@ -149,61 +114,6 @@ function bindForm(id, action) {
     });
 }
 
-function logout(message = "") {
-    session?.controller.abort();
-    session = null;
-    uploadRequest?.abort();
-    clearTimeout(refreshTimer);
-    clearTimeout(hotspotTimer);
-    hideHotspotQR();
-    hotspotStatus = null;
-    library = [];
-    playlists = [];
-    draft = null;
-    playerState = null;
-    setPreview($("current-preview"), null);
-    volumeDirty = false;
-    $("workspace").hidden = true;
-    $("logout").hidden = true;
-    $("login").hidden = false;
-    $("playlist-editor").hidden = true;
-    $("upload-report").hidden = true;
-    $("key-result").hidden = true;
-    $("new-key").value = "";
-    $("wifi-password").value = "";
-    $("login-key").value = "";
-    feedback(message, Boolean(message), "login-status");
-    $("login-key").focus();
-}
-
-$("login-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const key = $("login-key").value.trim();
-    $("login-key").value = "";
-    const connection = {key, controller: new AbortController()};
-    event.submitter.disabled = true;
-    feedback("Connexion…", false, "login-status");
-    try {
-        const system = await api("/system/status", {connection});
-        session = connection;
-        applySystem(system);
-        $("login").hidden = true;
-        $("workspace").hidden = false;
-        $("logout").hidden = false;
-        await openTab("dashboard");
-    } catch (error) {
-        if (!session) {
-            feedback(error.name === "TimeoutError" ? "Le Raspberry Pi ne répond pas." : error.message, true, "login-status");
-        } else {
-            onError(error);
-        }
-    } finally {
-        event.submitter.disabled = false;
-    }
-});
-
-$("logout").addEventListener("click", () => logout());
-
 try {
     const theme = localStorage.getItem("picarousel-theme");
     if (theme === "light" || theme === "dark") {
@@ -225,9 +135,6 @@ $("theme").addEventListener("change", (event) => {
 });
 
 async function openTab(name) {
-    if (!session) {
-        return;
-    }
     tab = name;
     clearTimeout(refreshTimer);
     clearTimeout(hotspotTimer);
@@ -262,7 +169,7 @@ for (const node of selectAll("[data-tab], [data-go]")) {
 }
 
 function liveTab() {
-    return session && !document.hidden && ["dashboard", "remote"].includes(tab);
+    return !document.hidden && ["dashboard", "remote"].includes(tab);
 }
 
 async function refreshPlayer() {
@@ -270,32 +177,23 @@ async function refreshPlayer() {
     if (!liveTab() || polling) {
         return;
     }
-    const connection = session;
-    polling = connection;
+    polling = true;
     try {
         const state = await api("/player/state");
-        if (session === connection) {
-            renderPlayer(state);
-        }
-        if (session === connection && tab === "dashboard") {
+        renderPlayer(state);
+        if (tab === "dashboard") {
             const [system, disk] = await Promise.all([api("/system/status"), api("/media/disk")]);
-            if (session === connection) {
-                applySystem(system);
-                text("disk-free", bytes(disk.free_bytes));
-            }
+            applySystem(system);
+            text("disk-free", bytes(disk.free_bytes));
         }
     } catch (error) {
-        if (session === connection) {
-            text("player-state", "État non actualisé");
-            text("remote-state", "État non actualisé");
-            onError(error);
-        }
+        text("player-state", "État non actualisé");
+        text("remote-state", "État non actualisé");
+        onError(error);
     } finally {
-        if (polling === connection) {
-            polling = null;
-        }
+        polling = false;
         if (liveTab()) {
-            refreshTimer = setTimeout(refreshPlayer, session === connection ? 5000 : 0);
+            refreshTimer = setTimeout(refreshPlayer, 5000);
         }
     }
 }
@@ -361,7 +259,7 @@ function renderPlayer(state) {
     const source = (screen?.blackout ?? state.blackout) ? null
         : item?.thumbnail_url ?? (media?.kind === "image" ? media.url : null);
     const img = $("current-preview");
-    if (img.dataset.source !== (source ?? "")) setPreview(img, source, item?.wifi_qr ?? media?.wifi_qr);
+    if (img.dataset.source !== (source ?? "")) setPreview(img, source);
     img.hidden = !source;
     $("preview-placeholder").hidden = Boolean(source);
 }
@@ -384,17 +282,13 @@ function mediaOptions(select, items) {
 }
 
 async function loadMedia() {
-    const current = session;
     const items = [];
     for (let offset = 0; ; offset += 500) {
-        const page = await api(`/media?limit=500&offset=${offset}`, {connection: current});
+        const page = await api(`/media?limit=500&offset=${offset}`);
         items.push(...page);
         if (page.length < 500) {
             break;
         }
-    }
-    if (session !== current) {
-        return;
     }
     library = items;
     renderLibrary();
@@ -422,7 +316,7 @@ function renderLibrary() {
                 preview.textContent = "Aucun aperçu";
             }, {once: true});
             preview.replaceChildren(image);
-            setPreview(image, item.thumbnail_url, item.wifi_qr);
+            setPreview(image, item.thumbnail_url);
         }
         const body = el("div", "", "panel-body");
         const actions = el("div", "", "actions");
@@ -444,10 +338,8 @@ $("search").addEventListener("input", renderLibrary);
 $("filter").addEventListener("change", renderLibrary);
 
 function uploadBatch(files, progress) {
-    const connection = session;
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        uploadRequest = xhr;
         const data = new FormData();
         for (const file of files) {
             data.append("files", file);
@@ -459,9 +351,6 @@ function uploadBatch(files, progress) {
         };
         xhr.upload.onload = () => progress(1);
         xhr.onload = () => {
-            if (xhr.status === 401 && session === connection) {
-                logout("La clé API a été refusée.");
-            }
             if (xhr.status === 201) {
                 resolve(xhr.response);
             } else {
@@ -470,10 +359,8 @@ function uploadBatch(files, progress) {
         };
         xhr.onerror = () => reject(new Error("Le transfert a été interrompu."));
         xhr.onabort = () => reject(new DOMException("Transfert annulé.", "AbortError"));
-        xhr.onloadend = () => { if (uploadRequest === xhr) uploadRequest = null; };
         xhr.open("POST", "/api/v1/media");
         xhr.responseType = "json";
-        xhr.setRequestHeader("X-API-Key", connection.key);
         xhr.send(data);
     });
 }
@@ -501,11 +388,10 @@ function uploadPlan(files) {
 
 let importing = false;
 async function upload(files) {
-    if (!session || importing || !files.length) {
+    if (importing || !files.length) {
         return;
     }
     importing = true;
-    const connection = session;
     const {groups, errors, totalBytes} = uploadPlan(files);
     let processed = 0;
     let imported = 0;
@@ -513,9 +399,6 @@ async function upload(files) {
     $("upload-files").disabled = true;
     $("upload-progress").value = 0;
     async function send(batch) {
-        if (session !== connection) {
-            return;
-        }
         const batchBytes = batch.reduce((sum, file) => sum + file.size, 0);
         try {
             const response = await uploadBatch(batch, (fraction) => {
@@ -540,12 +423,10 @@ async function upload(files) {
         for (const batch of groups) {
             await send(batch);
         }
-        if (session === connection) {
-            $("upload-progress").value = 100;
-            text("upload-status", `${imported} média(s) importé(s)`);
-            await loadMedia();
-            feedback(errors.length ? errors.join(" ") : "Import terminé.", errors.length > 0);
-        }
+        $("upload-progress").value = 100;
+        text("upload-status", `${imported} média(s) importé(s)`);
+        await loadMedia();
+        feedback(errors.length ? errors.join(" ") : "Import terminé.", errors.length > 0);
     } finally {
         importing = false;
         $("upload-files").disabled = false;
@@ -569,11 +450,7 @@ for (const type of ["dragover", "dragleave", "drop"]) {
 }
 
 async function loadPlaylists() {
-    const current = session;
     const items = await api("/playlists");
-    if (session !== current) {
-        return;
-    }
     playlists = items;
     const cards = items.map((item) => {
         const card = el("article", "", "panel playlist-card");
@@ -605,19 +482,8 @@ async function loadPlaylists() {
 }
 
 async function openEditor(id, duplicate = false) {
-    const current = session;
     const details = id ? await api(`/playlists/${id}`) : null;
-    let defaults = null;
-    if (!details) {
-        try {
-            defaults = await api("/settings/display");
-        } catch (error) {
-            if (error.status !== 403) throw error;
-        }
-    }
-    if (session !== current) {
-        return;
-    }
+    const defaults = details ? null : await api("/settings/display");
     draft = {
         id: duplicate ? null : id,
         editRevision: details?.edit_revision,
@@ -799,13 +665,9 @@ for (const node of selectAll("[data-blackout]")) {
 }
 
 async function loadSettings() {
-    const current = session;
     const [display, system, hotspot, clock] = await Promise.all([
         api("/settings/display"), api("/system/status"), api("/settings/hotspot"), api("/settings/clock"),
     ]);
-    if (session !== current) {
-        return;
-    }
     const fields = $("display-form").elements;
     for (const [key, value] of Object.entries(display)) {
         fields[key].value = value;
@@ -815,7 +677,6 @@ async function loadSettings() {
     renderHotspot(hotspot, true);
     renderClock(clock);
     scheduleHotspot();
-    await loadKeys();
 }
 
 function renderClock(clock) {
@@ -875,22 +736,21 @@ function renderHotspot(status, fill = false) {
 
 function scheduleHotspot() {
     clearTimeout(hotspotTimer);
-    if (session && tab === "settings" && !document.hidden) {
+    if (tab === "settings" && !document.hidden) {
         hotspotTimer = setTimeout(refreshHotspot, hotspotStatus?.trial_id ? 2000 : 8000);
     }
 }
 
 async function refreshHotspot() {
-    if (!session || tab !== "settings" || document.hidden || hotspotRefreshing) {
+    if (tab !== "settings" || document.hidden || hotspotRefreshing) {
         return;
     }
-    const connection = session;
     hotspotRefreshing = true;
     try {
         const status = await api("/settings/hotspot");
-        if (session === connection && tab === "settings") renderHotspot(status);
+        if (tab === "settings") renderHotspot(status);
     } catch (error) {
-        if (session === connection) {
+        if (tab === "settings") {
             text("hotspot-info", hotspotStatus?.trial_id
                 ? "Connexion interrompue pendant l’essai. Reconnectez-vous au nouveau réseau pour confirmer."
                 : error.message);
@@ -926,9 +786,8 @@ $("hotspot-confirm").addEventListener("click", (event) => perform(event.currentT
 
 for (const kind of ["wifi", "admin"]) {
     $(kind + "-qr").addEventListener("click", (event) => perform(event.currentTarget, async () => {
-        const connection = session;
         const image = await api(`/settings/hotspot/qr/${kind}`, {blob: true});
-        if (session !== connection || tab !== "settings") return;
+        if (tab !== "settings") return;
         hideHotspotQR();
         hotspotQR = URL.createObjectURL(image);
         const title = kind === "wifi" ? "Connexion au Wi-Fi PiCarousel" : "Accès à l’administration PiCarousel";
@@ -941,30 +800,4 @@ for (const kind of ["wifi", "admin"]) {
 
 $("hide-hotspot-qr").addEventListener("click", hideHotspotQR);
 
-async function loadKeys() {
-    const keys = await api("/settings/api-keys");
-    const entries = keys.map((key) => {
-        const row = el("li", key.name);
-        row.append(button("Révoquer", async () => {
-            if (confirm(`Révoquer la clé « ${key.name} » ?`)) {
-                await api(`/settings/api-keys/${key.id}`, {method: "DELETE"});
-                await loadKeys();
-                feedback("Clé révoquée.");
-            }
-        }, "danger"));
-        return row;
-    });
-    $("key-items").replaceChildren(...(entries.length ? entries : [el("li", "Aucune clé d’intégration.", "muted")]));
-}
-bindForm("keys-form", async () => {
-    const created = await api("/settings/api-keys", {method: "POST", data: {name: $("key-name").value.trim()}});
-    $("key-name").value = "";
-    $("new-key").value = created.key;
-    $("key-result").hidden = false;
-    $("new-key").select();
-    await loadKeys();
-});
-$("hide-key").addEventListener("click", () => {
-    $("new-key").value = "";
-    $("key-result").hidden = true;
-});
+document.addEventListener("DOMContentLoaded", () => openTab("dashboard").catch(onError));

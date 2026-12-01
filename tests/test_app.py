@@ -123,7 +123,6 @@ def test_page_references_only_packaged_assets(client, route):
         initializer = client.get("/assets/swagger-init.js").text
         assert 'url: "/openapi.json"' in initializer
         assert "validatorUrl: null" in initializer
-        assert "persistAuthorization: false" in initializer
 
 
 def test_openapi_documents_rest_contract(client: TestClient):
@@ -137,7 +136,6 @@ def test_openapi_documents_rest_contract(client: TestClient):
         "/playlists/{playlist_id}/activate", "/player/state", "/player/commands/{command}",
         "/player/priority", "/player/output", "/kiosk/state", "/kiosk/advance", "/kiosk/report",
         "/system/status", "/settings/display", "/settings/hostname", "/settings/hotspot",
-        "/settings/api-keys", "/settings/api-keys/{key_id}",
         "/settings/hotspot/confirm", "/settings/hotspot/qr/{kind}", "/settings/clock", "/settings/diagnostic",
     )}
     media_responses = paths["/api/v1/media/{media_id}"]["get"]["responses"]
@@ -145,10 +143,10 @@ def test_openapi_documents_rest_contract(client: TestClient):
     assert "video/mp4" in media_responses["200"]["content"]
     assert response.json()["components"]["schemas"]["MediaDetails"]["properties"]["wifi_qr"]["type"] == "boolean"
     upload = paths["/api/v1/media"]["post"]
-    assert {"201", "400", "401", "409", "413", "415", "503", "507"} <= upload["responses"].keys()
+    assert {"201", "400", "403", "409", "413", "415", "503", "507"} <= upload["responses"].keys()
     assert upload["requestBody"]["content"]["multipart/form-data"]["schema"]["required"] == ["files"]
-    assert upload["security"] == [{"APIKeyHeader": []}]
-    assert response.json()["components"]["securitySchemes"]["APIKeyHeader"]["name"] == "X-API-Key"
+    assert "security" not in upload
+    assert "securitySchemes" not in response.json()["components"]
     assert "security" not in paths["/api/v1/playlist"]["get"]
 
 

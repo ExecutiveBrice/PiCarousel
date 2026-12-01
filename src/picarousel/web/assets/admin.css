@@ -87,8 +87,7 @@ form > button, .form-panel form > button { justify-self: start; }
 .tab-panel { display: grid; gap: 1rem; }
 .section-head { justify-content: space-between; gap: .8rem; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: .95rem; box-shadow: var(--shadow); min-width: 0; }
-.login-panel { width: min(100% - 1.6rem, 26rem); margin: clamp(2.5rem, 12vh, 7rem) auto; padding: clamp(1rem, 4vw, 2rem); display: grid; gap: 1rem; }
-.login-panel p:not(.feedback), .muted { color: var(--muted); }
+.muted { color: var(--muted); }
 .feedback { min-width: 0; color: var(--soft-text); }
 .feedback:not(:empty) { background: var(--soft); border-radius: .55rem; padding: .6rem .8rem; margin-bottom: .65rem; }
 .feedback.error { color: var(--danger); background: var(--surface); border: 1px solid var(--line); }
@@ -113,10 +112,10 @@ form > button, .form-panel form > button { justify-self: start; }
 .drop-zone { display: none; border: 1px dashed var(--muted); border-radius: .7rem; padding: .9rem; color: var(--muted); }
 .drop-zone[data-dragging] { background: var(--soft); }
 .playlist-card, .editor-entry { padding: .75rem; display: grid; gap: .55rem; }
-.editor-list, .key-list { padding: 0; margin: 0; list-style: none; display: grid; gap: .5rem; }
+.editor-list { padding: 0; margin: 0; list-style: none; display: grid; gap: .5rem; }
 .editor-entry { border: 1px solid var(--line); border-radius: .65rem; }
 .editor-entry[data-dragging] { opacity: .55; }
-.entry-head, .key-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; overflow-wrap: anywhere; }
+.entry-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .55rem; overflow-wrap: anywhere; }
 .drag-handle { display: none; cursor: grab; min-height: 44px; align-items: center; padding-inline: .45rem; color: var(--muted); }
 .add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
 .check { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
