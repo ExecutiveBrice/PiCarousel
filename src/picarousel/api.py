@@ -512,6 +512,18 @@ def kiosk_state(request: Request, response: Response) -> PlayerState:
     return request.app.state.playback.state()
 
 
+@kiosk.get("/wifi-qr", tags=["Kiosque"], response_class=Response, responses={
+    200: {"description": "QR code PNG", "content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}},
+    **errors(404, 409),
+})
+def kiosk_wifi_qr(request: Request) -> Response:
+    """Affiche le QR de connexion Wi-Fi sur le kiosque local."""
+    return Response(request.app.state.system.hotspot_qr("wifi"), media_type="image/png", headers={
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin",
+    })
+
+
 @kiosk.post("/advance", tags=["Kiosque"], max_body_size=PLAYER_BODY_BYTES, responses=errors(409, 413, 507))
 async def kiosk_advance(
     request: Request, end: KioskAdvance,

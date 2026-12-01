@@ -77,7 +77,7 @@ def network(tmp_path, monkeypatch):
     return hotspot, sim
 
 
-def test_install_defaults_fixed_psk_and_ethernet(network):
+def test_install_defaults_random_psk_and_ethernet(network):
     hotspot, sim = network
     hotspot.install("wlan0")
     status = hotspot.status()
@@ -85,18 +85,34 @@ def test_install_defaults_fixed_psk_and_ethernet(network):
     assert status["active"] and status["interface"] == "wlan0" and status["ssid"] == "PiCarousel"
     assert status["address"] == "192.168.4.1" and "password" not in status
     password = settings["password"]
-    assert password == "picarousel"
-    assert not any(password in arg for command in sim.commands for arg in command if arg != str(hotspot.profile))
+    assert len(password) == 32
+    assert not any(password in arg for command in sim.commands for arg in command)
     assert stat.S_IMODE(hotspot.profile.stat().st_mode) == 0o600
     for line in ["mode=ap", "band=bg", "autoconnect=true", "method=shared",
-                 "address1=192.168.4.1/24", "never-default=true", "key-mgmt=wpa-psk", "proto=rsn;"]:
+                 "address1=192.168.4.1/24", "never-default=true", "key-mgmt=wpa-psk", "proto=rsn;", f"psk={password}"]:
         assert line in sim.loaded.splitlines()
     hotspot.install("wlan0")
     assert hotspot.status(reveal=True)["password"] == password
     assert not any(sim.eth in command or "eth0" in command for command in sim.commands)
 
 
-def test_console_reset_changes_existing_password_only_and_is_idempotent(network):
+def test_install_replaces_the_legacy_default_password_once(network):
+    hotspot, _ = network
+    hotspot.install("wlan0")
+    token = hotspot.configure("Écran", "picarousel")["trial_id"]
+    hotspot.apply(token)
+    hotspot.confirm(token)
+    before = helper.load(hotspot.active)
+
+    hotspot.install("wlan0")
+    password = hotspot.status(reveal=True)["password"]
+    assert len(password) == 32
+    assert helper.load(hotspot.active) == {**before, "password": password}
+    hotspot.install("wlan0")
+    assert hotspot.status(reveal=True)["password"] == password
+
+
+def test_console_reset_changes_existing_password_only(network):
     hotspot, sim = network
     hotspot.install("wlan0")
     token = hotspot.configure("Écran", "ancien-mot-de-passe")["trial_id"]
@@ -107,13 +123,14 @@ def test_console_reset_changes_existing_password_only_and_is_idempotent(network)
     hotspot.install("wlan0")
     assert helper.load(hotspot.active) == before
     hotspot.reset_password()
-    assert helper.load(hotspot.active) == {**before, "password": "picarousel"}
-    assert hotspot.status()["active"] and "psk=picarousel" in sim.loaded.splitlines()
+    password = hotspot.status(reveal=True)["password"]
+    assert len(password) == 32
+    assert helper.load(hotspot.active) == {**before, "password": password}
+    assert hotspot.status()["active"] and f"psk={password}" in sim.loaded.splitlines()
     assert not hotspot.trial.exists()
 
-    sim.commands.clear()
     hotspot.reset_password()
-    assert not sim.commands
+    assert hotspot.status(reveal=True)["password"] != password
 
 
 def test_console_reset_restores_existing_password_on_activation_failure(network):
@@ -225,7 +242,7 @@ def test_timer_failure_and_invalid_privileged_requests_leave_network_unchanged(n
             hotspot.dispatch(payload)
 
 
-def test_qr_is_local_owner_only_and_secret_does_not_enter_arguments(client, auth, monkeypatch):
+def test_qr_is_limited_to_owner_and_local_kiosk(client, kiosk_client, auth, monkeypatch):
     payloads = []
     monkeypatch.setattr(LocalSystem, "hotspot_exchange", staticmethod(
         lambda operation: {"ssid": "Pi;Test", "password": 'Secret:Test"'}
@@ -243,7 +260,16 @@ def test_qr_is_local_owner_only_and_secret_does_not_enter_arguments(client, auth
         result = client.get(url, headers=auth)
         assert result.headers["content-type"] == "image/png"
         assert result.headers["cache-control"] == "no-store"
-    assert payloads == [b'WIFI:T:WPA;S:Pi\\;Test;P:Secret\\:Test\\";;', b"http://192.168.4.1/"]
+    url = "/api/v1/kiosk/wifi-qr"
+    assert client.get(url, headers=auth).status_code == 403
+    assert kiosk_client.get(url, headers={"Origin": "http://remote.test"}).status_code == 403
+    result = kiosk_client.get(url)
+    assert result.status_code == 200 and result.content == b"\x89PNG"
+    assert result.headers["content-type"] == "image/png"
+    assert result.headers["cache-control"] == "no-store"
+    assert result.headers["cross-origin-resource-policy"] == "same-origin"
+    wifi = b'WIFI:T:WPA;S:Pi\\;Test;P:Secret\\:Test\\";;'
+    assert payloads == [wifi, b"http://192.168.4.1/", wifi]
 
 
 def test_trial_cannot_be_confirmed_after_deadline(network, monkeypatch):

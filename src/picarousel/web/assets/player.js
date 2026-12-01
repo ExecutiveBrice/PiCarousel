@@ -6,6 +6,9 @@ const RETRY_MS = 1000;
 
 const screen = document.querySelector("#screen");
 const message = document.querySelector("#message");
+const wifiSetup = document.querySelector("#wifi-setup");
+const wifiCode = document.querySelector("#wifi-code");
+const localKiosk = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
 let state = null;
 let snapshot = null;
 let preload = null;
@@ -26,6 +29,13 @@ let lastReport = 0;
 let reporting = false;
 let reportAgain = false;
 let blackoutTimer;
+
+function canShowWifiSetup() {
+    return localKiosk && !preview && !state?.media && !state?.blackout;
+}
+
+wifiCode.addEventListener("load", () => { wifiSetup.hidden = !canShowWifiSetup(); });
+wifiCode.addEventListener("error", () => { wifiSetup.hidden = true; });
 
 async function reportOutput() {
     if (preview || !reachable || !state) {
@@ -227,6 +237,7 @@ function showOutput() {
     }
     document.body.dataset.orientation = state.orientation ?? "auto";
     document.body.dataset.blackout = String(Boolean(state.blackout));
+    if (!canShowWifiSetup()) wifiSetup.hidden = true;
     if (state.blackout && remaining > 0) {
         blackoutTimer = setTimeout(() => {
             showOutput();
@@ -245,6 +256,7 @@ function applyState(next) {
         updatePreload();
         document.body.style.setProperty("--player-background", state.background ?? "#000000");
         showMessage("Aucun média à diffuser.");
+        if (canShowWifiSetup()) wifiCode.src = `/api/v1/kiosk/wifi-qr?v=${Date.now()}`;
         reportOutput();
         return;
     }

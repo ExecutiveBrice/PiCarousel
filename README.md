@@ -22,7 +22,7 @@ Visiter [l’administration](http://127.0.0.1:8000/), [le lecteur](http://127.0.
 
 ## Utiliser l’administration depuis un smartphone
 
-Se connecter au Wi-Fi **PiCarousel** avec le mot de passe par défaut `picarousel`, ouvrir `http://192.168.4.1/` et saisir la clé principale `PICAROUSEL_API_KEY`. Le navigateur conserve la clé en mémoire jusqu’à la déconnexion ou au rechargement. Le thème clair, sombre ou système est mémorisé sur cet appareil. [Réinitialiser le mot de passe sur un Pi déjà installé](INSTALLATION.md#réinitialiser-le-mot-de-passe-wi-fi)
+Scanner avec l’appareil photo du téléphone le QR code affiché sur l’écran HDMI lorsque le carrousel est vide. Confirmer la connexion au Wi-Fi du Pi, ouvrir `http://192.168.4.1/` et saisir la clé principale `PICAROUSEL_API_KEY`. Le navigateur conserve la clé en mémoire jusqu’à la déconnexion ou au rechargement. Le thème clair, sombre ou système est mémorisé sur cet appareil. [Guide d’installation](INSTALLATION.md#première-connexion)
 
 | Écran | Utilisation |
 | --- | --- |

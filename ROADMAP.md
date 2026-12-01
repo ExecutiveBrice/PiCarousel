@@ -31,8 +31,9 @@
 
 ## Réseau autonome
 
-- [x] Profil NetworkManager dédié, DHCP local, WPA2, mot de passe par défaut fixe et démarrage automatique.
+- [x] Profil NetworkManager dédié, DHCP local, WPA2, mot de passe aléatoire et démarrage automatique.
 - [x] État du hotspot, QR codes locaux et essai de configuration avec confirmation et retour arrière.
+- [x] QR de connexion Wi-Fi sur l’écran HDMI lorsque le carrousel attend ses médias.
 - [x] Tests de commandes système simulées et procédure de recette réseau physique.
 
 ## Robustesse en exploitation

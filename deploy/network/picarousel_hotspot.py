@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 ADDRESS = "192.168.4.1/24"
 PROFILE = "PiCarousel-hotspot"
-DEFAULT_PASSWORD = "picarousel"
+LEGACY_DEFAULT_PASSWORD = "picarousel"
 EXECUTABLE = "/usr/libexec/picarousel-hotspot"
 NMCLI = "/usr/bin/nmcli"
 SYSTEMD_RUN = "/usr/bin/systemd-run"
@@ -203,7 +203,9 @@ class Hotspot:
         if existing:
             if existing["interface"] != interface:
                 raise HotspotError("Le point d’accès est déjà associé à une autre interface.")
-            if not self.online(existing):
+            if existing["password"] == LEGACY_DEFAULT_PASSWORD:
+                self.rotate_password(existing)
+            elif not self.online(existing):
                 self.activate(existing)
             return
         if self.profile.exists():
@@ -213,16 +215,18 @@ class Hotspot:
         ) != "yes":
             raise HotspotError("Cette interface Wi-Fi ne prend pas en charge le mode point d’accès.")
         candidate = {"uuid": str(uuid4()), "interface": interface, "ssid": "PiCarousel",
-                     "password": DEFAULT_PASSWORD}
+                     "password": secrets.token_urlsafe(24)}
         self.activate_confirmed(candidate, previous=self.active_uuid(interface))
+
+    def rotate_password(self, existing: dict) -> None:
+        self.activate_confirmed({**existing, "password": secrets.token_urlsafe(24)})
 
     def reset_password(self) -> None:
         self.recover()
         existing = load(self.active)
         if not existing:
             raise HotspotError("Le point d’accès doit d’abord être installé sur le Raspberry Pi.")
-        if existing["password"] != DEFAULT_PASSWORD:
-            self.activate_confirmed({**existing, "password": DEFAULT_PASSWORD})
+        self.rotate_password(existing)
 
     def ensure(self) -> None:
         trial = load(self.trial)

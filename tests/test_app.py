@@ -116,7 +116,7 @@ def test_openapi_documents_rest_contract(client: TestClient):
         "/health", "/playlist", "/media", "/media/disk", "/media/unused", "/media/{media_id}",
         "/media/{media_id}/thumbnail", "/playlists", "/playlists/{playlist_id}",
         "/playlists/{playlist_id}/activate", "/player/state", "/player/commands/{command}",
-        "/player/priority", "/player/output", "/kiosk/state", "/kiosk/advance", "/kiosk/report",
+        "/player/priority", "/player/output", "/kiosk/state", "/kiosk/wifi-qr", "/kiosk/advance", "/kiosk/report",
         "/system/status", "/settings/display", "/settings/hostname", "/settings/hotspot",
         "/settings/api-keys", "/settings/api-keys/{key_id}",
         "/settings/hotspot/confirm", "/settings/hotspot/qr/{kind}", "/settings/clock", "/settings/diagnostic",
@@ -124,6 +124,8 @@ def test_openapi_documents_rest_contract(client: TestClient):
     media_responses = paths["/api/v1/media/{media_id}"]["get"]["responses"]
     assert {"200", "206", "404", "416", "422"} <= media_responses.keys()
     assert "video/mp4" in media_responses["200"]["content"]
+    qr_responses = paths["/api/v1/kiosk/wifi-qr"]["get"]["responses"]
+    assert qr_responses["200"]["content"]["image/png"]["schema"]["format"] == "binary"
     upload = paths["/api/v1/media"]["post"]
     assert {"201", "400", "401", "409", "413", "415", "503", "507"} <= upload["responses"].keys()
     assert upload["requestBody"]["content"]["multipart/form-data"]["schema"]["required"] == ["files"]
