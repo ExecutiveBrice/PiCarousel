@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 HOTSPOT_ADDRESS = "192.168.4.1"
-HOTSPOT_HOSTNAME = "picarousel.home.arpa"
 UPLOAD_OVERHEAD = 64 * 1024
 MAX_UPLOAD_FILES = 8
 MAX_UPDATE_BYTES = 1024**3

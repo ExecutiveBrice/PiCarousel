@@ -39,6 +39,7 @@ KIOSK_HOME = Path("/var/lib/picarousel-kiosk")
 ACTIVE = APP / ".venv"
 HOTSPOT = Path("/usr/libexec/picarousel-hotspot")
 HOTSPOT_DATA = Path("/var/lib/picarousel-hotspot")
+# Ancien fichier géré, conservé dans les instantanés pour permettre un retour arrière.
 HOTSPOT_DNS = Path("/etc/NetworkManager/dnsmasq-shared.d/picarousel.conf")
 ENV_FILE = CONFIG / "picarousel.env"
 STATE = CONFIG / "deployment.json"

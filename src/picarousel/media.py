@@ -17,7 +17,7 @@ from typing import BinaryIO
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from picarousel.catalog import Catalog
-from picarousel.config import HOTSPOT_ADDRESS, HOTSPOT_HOSTNAME, Settings
+from picarousel.config import HOTSPOT_ADDRESS, Settings
 from picarousel.errors import DomainError
 from picarousel.playback import Playback
 from picarousel.resilience import sync_directory
@@ -128,18 +128,14 @@ def _wifi_qr_card(png: bytes) -> bytes:
     with Image.open(BytesIO(png), formats=["PNG"]) as image:
         qr = image.convert("RGB").resize((image.width * 2, image.height * 2), Image.Resampling.NEAREST)
     width = max(qr.width + 48, 620)
-    card = Image.new("RGB", (width, qr.height + 154), "white")
+    card = Image.new("RGB", (width, qr.height + 100), "white")
     card.paste(qr, ((width - qr.width) // 2, 20))
     draw = ImageDraw.Draw(card)
-    for label, top, size in (
-        (f"http://{HOTSPOT_ADDRESS}", qr.height + 34, 42),
-        (f"http://{HOTSPOT_HOSTNAME}", qr.height + 94, 30),
-    ):
-        try:
-            font = ImageFont.truetype("DejaVuSans-Bold.ttf", size)
-        except OSError:
-            font = ImageFont.load_default(size=size)
-        draw.text((width // 2, top), label, fill="black", font=font, anchor="mt")
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 42)
+    except OSError:
+        font = ImageFont.load_default(size=42)
+    draw.text((width // 2, qr.height + 34), f"http://{HOTSPOT_ADDRESS}", fill="black", font=font, anchor="mt")
     output = BytesIO()
     card.save(output, "PNG")
     return output.getvalue()
@@ -185,7 +181,7 @@ class MediaLibrary:
 
     def sync_wifi_qr(self, payload: str, encode: Callable[[str], bytes], playback: Playback) -> bool:
         credentials_digest = hashlib.sha256(payload.encode()).hexdigest()
-        digest = f"{credentials_digest}:{HOTSPOT_ADDRESS}:{HOTSPOT_HOSTNAME}"
+        digest = f"{credentials_digest}:{HOTSPOT_ADDRESS}"
         with self.catalog.read() as connection:
             previous = connection.execute("""
                 SELECT digest, EXISTS (SELECT 1 FROM media WHERE wifi_qr = 1) AS has_image

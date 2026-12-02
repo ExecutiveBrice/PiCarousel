@@ -153,13 +153,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return page("admin.html", directives="img-src 'self' blob:")
 
     @app.get("/admin-worker.js", include_in_schema=False)
-    def admin_worker() -> FileResponse:
+    def retire_admin_worker() -> FileResponse:
         return FileResponse(WEB_DIR / "admin-worker.js", media_type="text/javascript",
                             headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
-
-    @app.get("/admin-offline", include_in_schema=False)
-    def admin_offline() -> FileResponse:
-        return page("admin-offline.html")
 
     @app.get("/player", include_in_schema=False)
     def player() -> FileResponse:

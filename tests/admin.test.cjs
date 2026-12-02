@@ -107,8 +107,7 @@ test("l’aperçu du QR Wi-Fi utilise directement la miniature", () => {
 test("les ressources et le viewport de l’administration sont locaux", () => {
     assert.match(html, /name="viewport" content="width=device-width, initial-scale=1"/);
     const resources = [...html.matchAll(/(?:href|src)="(\/assets\/[^"]+)"/g)].map((match) => match[1]);
-    assert.deepEqual(resources, ["/assets/icon.svg", "/assets/admin-icon-192.png",
-        "/assets/admin.webmanifest", "/assets/admin.css", "/assets/admin.js", "/assets/admin-install.js"]);
+    assert.deepEqual(resources, ["/assets/icon.svg", "/assets/admin.css", "/assets/admin.js"]);
     assert.deepEqual([...html.matchAll(/(?:src|href)="(https?:[^"]+)"/g)].map((match) => match[1]),
         ["https://github.com/ExecutiveBrice/PiCarousel/releases"]);
     assert.deepEqual([...html.matchAll(/data-tab="(\w+)"/g)].map((match) => match[1]),

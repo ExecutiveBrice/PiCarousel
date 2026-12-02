@@ -27,9 +27,9 @@ L’environnement Python actif est accessible à `/opt/picarousel/.venv`. L’AP
 
 Une relance de l’installation conserve le catalogue, les médias et le mot de passe Wi-Fi configuré. L’ancien mot de passe fixe est remplacé automatiquement par un mot de passe aléatoire. Les appareils qui l’avaient enregistré doivent oublier le réseau, puis scanner le QR code ou saisir le nouveau mot de passe. Si des fichiers de médias existent sans catalogue, le script demande de restaurer un catalogue avant le démarrage. Les fichiers trouvés sans référence pendant la récupération du catalogue sont conservés dans `/var/lib/picarousel/.recovered/` pour examen. Le dossier contient des fichiers qui ne figurent pas dans la médiathèque.
 
-### Activer l'installation de la PWA sur le hotspot
+### Accès HTTPS facultatif
 
-L'installation de la PWA sur un téléphone exige un accès HTTPS dont le certificat est reconnu par le téléphone. Le hotspot et l'application restent autonomes, même sans Internet.
+Pour ouvrir l'administration en HTTPS, le navigateur doit reconnaître le certificat du Pi.
 
 1. Obtenir un certificat TLS contenant `192.168.4.1` comme adresse IP dans le champ SAN. Avec [mkcert](https://github.com/FiloSottile/mkcert#readme) sur un poste de confiance, exécuter `mkcert -cert-file picarousel.pem -key-file picarousel-key.pem 192.168.4.1`. Relever le dossier de l'autorité locale avec `mkcert -CAROOT`.
 2. Installer le certificat public de cette autorité (`rootCA.pem`) sur les appareils de gestion. Sur iPhone ou iPad, activer ensuite la confiance totale dans les réglages de confiance des certificats. Conserver la clé privée de l'autorité (`rootCA-key.pem`) sur le poste qui émet les certificats.
@@ -48,9 +48,7 @@ EOF
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-4. Depuis un appareil connecté au Wi-Fi de PiCarousel, vérifier que [l'adresse HTTPS](https://192.168.4.1/) s'ouvre sans alerte de certificat, puis [installer l'application](USER_GUIDE.md#installer-lapplication). Les QR codes d'administration continuent d'ouvrir l'adresse HTTP. Pour retirer l'écoute HTTPS, retirer `tls.conf`, puis vérifier et recharger Nginx.
-
-Depuis le Wi-Fi de PiCarousel, l’administration est accessible à [picarousel.home.arpa](http://picarousel.home.arpa/) ou directement à [192.168.4.1](http://192.168.4.1/). Les deux adresses figurent sous le QR de connexion. Sur un Pi déjà installé, redémarrer après la mise à jour pour que le DNS du hotspot charge le nouveau nom. Si le téléphone utilise son propre résolveur DNS, ouvrir l’adresse IP directement.
+4. Depuis un appareil connecté au Wi-Fi de PiCarousel, vérifier que [l'adresse HTTPS](https://192.168.4.1/) s'ouvre sans alerte de certificat. Le QR d'administration ouvre l'adresse HTTP. Pour retirer l'écoute HTTPS, retirer `tls.conf`, puis vérifier et recharger Nginx.
 
 ### Réinitialiser le mot de passe Wi-Fi
 
@@ -65,6 +63,8 @@ Le hotspot redémarre et déconnecte les appareils. Au redémarrage du service P
 Sur une ancienne installation où Nginx et le hotspot utilisaient `10.42.0.0/24`, réaliser la migration depuis la console. L’ancien profil reste disponible tant que vous ne désactivez pas son démarrage automatique.
 
 ## Mise à jour et retour arrière
+
+Sur un Pi précédemment configuré avec le nom DNS local, redémarrer le Pi après une mise à jour manuelle pour que le hotspot recharge sa configuration. Utiliser ensuite [l'adresse IP du Pi](http://192.168.4.1/), affichée sous le QR de connexion.
 
 Sur le téléphone, télécharger le fichier signé `.picarousel-update` pendant que le téléphone a Internet. Une fois le fichier enregistré, rejoindre le Wi-Fi de PiCarousel, ouvrir **Paramètres → Mise à jour de PiCarousel**, sélectionner le fichier et cliquer sur **Envoyer, installer et redémarrer**. Le Pi vérifie la signature, contrôle la compatibilité du paquet et installe sans accès Internet. Il redémarre après vérification de la nouvelle version. Le transfert est limité à 1 Gio.
 

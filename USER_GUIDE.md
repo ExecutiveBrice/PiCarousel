@@ -6,12 +6,6 @@
 2. Scanner l’image **Connexion Wi-Fi** sur l’écran du carrousel et confirmer la connexion au SSID **PiCarousel** ou à son nom personnalisé. L’image se gère depuis la médiathèque et les playlists. Si le téléphone indique que le réseau n’a pas Internet, choisir de rester connecté.
 3. Ouvrir [l’administration du Pi](http://192.168.4.1/) pour accéder directement au tableau de bord.
 
-## Installer l'application
-
-1. Connectez votre appareil au Wi-Fi de PiCarousel et ouvrez [l'administration en HTTPS](https://192.168.4.1/) après [configuration du certificat](INSTALLATION.md#activer-linstallation-de-la-pwa-sur-le-hotspot).
-2. Dans Chrome ou Edge, utilisez **Installer** dans l'interface ou dans le menu du navigateur. Sur iPhone ou iPad, ouvrez la page dans Safari et utilisez **Partager → Sur l'écran d'accueil**.
-3. Lancez **PiCarousel** depuis son icône. Si l'écran **Raspberry Pi inaccessible** s'affiche, rejoignez le Wi-Fi de PiCarousel puis sélectionnez **Réessayer**. Les imports, les réglages et la télécommande nécessitent une connexion au Pi. Une connexion Internet est facultative.
-
 ## Préparer une diffusion
 
 1. Dans **Médiathèque**, sélectionner un ou plusieurs JPEG, PNG, GIF, WebP ou MP4. Pour la vidéo sur Pi 3 B+, privilégier un MP4 H.264 jusqu’à 1080p à 30 images/s et vérifier la fluidité sur l’écran cible.

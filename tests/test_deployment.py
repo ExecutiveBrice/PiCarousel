@@ -161,7 +161,8 @@ def test_update_reverts_configs_environment_and_data_on_failure(local_deployment
 
     def fail():
         (manage.DATA / "media" / "1.png").write_text("candidate failure")
-        manage.write(manage.HOTSPOT_DNS, "candidate dns config")
+        # Le nouveau script de configuration a retiré l'ancien fichier DNS.
+        manage.HOTSPOT_DNS.unlink()
         raise manage.DeploymentError("Échec du contrôle QR")
 
     monkeypatch.setattr(manage, "generate_enrollment", fail)

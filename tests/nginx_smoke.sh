@@ -42,7 +42,7 @@ for _ in {1..25}; do
     sleep 1
 done
 curl --fail --silent "$base/api/v1/health" > /dev/null
-curl --fail --silent -H 'Host: picarousel.home.arpa' "$base/api/v1/health" > /dev/null
+curl --fail --silent -H 'Host: 192.168.4.1' "$base/api/v1/health" > /dev/null
 curl --fail --silent "$base/player" > "$temp/player.html"
 grep -q '/assets/player.js' "$temp/player.html"
 curl --fail --silent "$base/assets/icon.svg" > /dev/null

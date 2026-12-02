@@ -23,7 +23,7 @@ test = ["httpx2>=2.16.2,<3", "pytest>=9.0.3,<10"]
 browser = ["playwright>=1.65,<2"]
 
 [tool.setuptools.package-data]
-picarousel = ["web/*.html", "web/*.js", "web/assets/*.css", "web/assets/*.js", "web/assets/*.svg", "web/assets/*.png", "web/assets/*.webmanifest", "web/assets/swagger/*"]
+picarousel = ["web/*.html", "web/*.js", "web/assets/*.css", "web/assets/*.js", "web/assets/*.svg", "web/assets/swagger/*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "picarousel.__version__"}

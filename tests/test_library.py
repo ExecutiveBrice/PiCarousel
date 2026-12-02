@@ -76,7 +76,7 @@ def test_wifi_qr_uses_the_library_and_keeps_playlist_settings_when_replaced(data
 
         playlist["items"].pop()
         assert client.put("/api/v1/playlists/1", json=playlist).status_code == 200
-        assert client.delete(current_qr["url"]).status_code == 204
+        assert client.delete(current_qr["url"]).json() == {"ids": [current_qr["id"]]}
 
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/v1/media").json() == [photo]
@@ -98,9 +98,10 @@ def test_wifi_qr_layout_upgrade_respects_removal_from_the_playlist(data_dir, mon
         qr, = client.get("/api/v1/media").json()
         assert client.put("/api/v1/playlists/1", json={"name": "Par défaut", "items": []}).status_code == 200
         if delete_image:
-            assert client.delete(qr["url"]).status_code == 204
+            assert client.delete(qr["url"]).json() == {"ids": [qr["id"]]}
         with client.app.state.catalog.write() as connection:
-            legacy_digest = hashlib.sha256(wifi_payload(**credentials).encode()).hexdigest()
+            credentials_digest = hashlib.sha256(wifi_payload(**credentials).encode()).hexdigest()
+            legacy_digest = f"{credentials_digest}:192.168.4.1:picarousel.home.arpa"
             connection.execute("UPDATE wifi_enrollment SET digest = ?", (legacy_digest,))
 
     with TestClient(create_app(settings)) as client:
@@ -111,6 +112,8 @@ def test_wifi_qr_layout_upgrade_respects_removal_from_the_playlist(data_dir, mon
         else:
             updated, = media
             assert updated["wifi_qr"] and updated["id"] != qr["id"]
+            with Image.open(io.BytesIO(client.get(updated["url"]).content)) as image:
+                assert image.height == 24 * 2 + 100
 
 
 @pytest.mark.parametrize(("format", "extension"), [("JPEG", "jpg"), ("PNG", "png"), ("WEBP", "webp"), ("GIF", "gif")])

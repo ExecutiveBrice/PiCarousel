@@ -1,12 +1,10 @@
 import sqlite3
 from contextlib import closing
 from html.parser import HTMLParser
-from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
 
 from picarousel.app import create_app
 from picarousel.config import Settings
@@ -69,7 +67,7 @@ def test_start_rejects_unknown_database_version(data_dir: Path):
 
 
 @pytest.mark.parametrize("route, marker", [
-    ("/", "Administration PiCarousel"),
+    ("/", "Administration · PiCarousel"),
     ("/player", "Lecteur PiCarousel"),
     ("/docs", "API locale PiCarousel"),
 ])
@@ -81,7 +79,8 @@ def test_local_pages(client: TestClient, route: str, marker: str):
     style = "admin.css" if route == "/" else "site.css"
     assert f'href="/assets/{style}"' in response.text
     assert 'src="http' not in response.text
-    assert 'href="http' not in response.text
+    if route != "/":
+        assert 'href="http' not in response.text
 
 
 @pytest.mark.parametrize("filename", ["site.css", "admin.js", "player.js"])
@@ -89,21 +88,13 @@ def test_static_assets_are_served_locally(client: TestClient, filename: str):
     assert client.get(f"/assets/{filename}").status_code == 200
 
 
-def test_admin_pwa_is_served_locally(client: TestClient):
-    manifest = client.get("/assets/admin.webmanifest")
-    assert manifest.headers["content-type"] == "application/manifest+json"
-    config = manifest.json()
-    assert config["start_url"] == config["scope"] == "/"
-    assert config["display"] == "standalone"
-    for icon in config["icons"]:
-        response = client.get(icon["src"])
-        assert response.headers["content-type"] == "image/png"
-        with Image.open(BytesIO(response.content)) as image:
-            assert image.size == tuple(map(int, icon["sizes"].split("x")))
+def test_legacy_admin_worker_can_be_retired(client: TestClient):
     worker = client.get("/admin-worker.js")
+    assert worker.status_code == 200
     assert worker.headers["content-type"].startswith("text/javascript")
     assert worker.headers["cache-control"] == "no-cache"
-    assert client.get("/admin-offline").status_code == 200
+    for path in ("/assets/admin.webmanifest", "/assets/admin-install.js", "/admin-offline"):
+        assert client.get(path).status_code == 404
 
 
 @pytest.mark.parametrize("route", ["/", "/player", "/docs", "/swagger"])
