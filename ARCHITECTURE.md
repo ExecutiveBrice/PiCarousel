@@ -38,6 +38,8 @@ Sous Windows, le développement local utilise un verrou natif sur le même fichi
 
 ## Données et déploiement
 
+- GitHub Actions teste chaque push de branche et chaque pull request. L’archive arm64 est construite depuis les fichiers versionnés et vérifiée sur Ubuntu avec Python 3.11. Le push d’un tag correspondant à la version déclenche la publication après les tests et l’audit des dépendances. L’archive inclut les scripts natifs, les configurations et les ressources web. Le provisionnement télécharge les dépendances APT et Python. La recette matérielle et la préparation des paquets hors ligne signés se font sur la plateforme cible. [Installation](INSTALLATION.md) et [mise en production](MISE_EN_PRODUCTION.md)
+
 - L'adresse historique `/admin-worker.js` permet aux navigateurs de supprimer le cache de l'ancienne application installée et de désinscrire son service worker.
 - Nginx peut écouter aussi sur HTTPS avec un certificat local reconnu par les appareils de gestion. Le fichier TLS est provisionné indépendamment de la version de l'application. [Configuration HTTPS](INSTALLATION.md#accès-https-facultatif)
 

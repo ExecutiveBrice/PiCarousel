@@ -3,13 +3,14 @@
 set -euo pipefail
 
 temp=$(mktemp -d)
+temp=$(cd "$temp" && pwd -P)
 api_pid=
 cleanup() {
     if [ -n "$api_pid" ]; then
         kill "$api_pid" 2>/dev/null || true
         wait "$api_pid" 2>/dev/null || true
     fi
-    if [ -f "$temp/nginx.pid" ]; then
+    if [ -s "$temp/nginx.pid" ]; then
         nginx -p "$temp" -c "$temp/nginx.conf" -s quit
     fi
     rm -rf -- "$temp"
@@ -27,6 +28,12 @@ pid $temp/nginx.pid;
 error_log stderr;
 events {}
 http {
+    access_log $temp/access.log;
+    client_body_temp_path $temp/client_body;
+    proxy_temp_path $temp/proxy;
+    fastcgi_temp_path $temp/fastcgi;
+    uwsgi_temp_path $temp/uwsgi;
+    scgi_temp_path $temp/scgi;
     include /etc/nginx/mime.types;
     include $temp/site.conf;
 }

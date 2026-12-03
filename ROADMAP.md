@@ -48,7 +48,8 @@
 ## 1.0 · Validation terrain
 
 - [x] Audit indépendant du code, régressions de sécurité, Swagger hors ligne et workflow GitHub Actions.
-- [ ] Exécuter le workflow sur le dépôt GitHub cible avant de publier v1.0.0.
+- [x] Vérifier l’archive de déploiement arm64 et automatiser sa publication sur les tags de version après les tests et l’audit.
+- [ ] Valider la publication GitHub Actions sur le dépôt cible.
 
 - [ ] Exécuter la recette de `SPECIFICATIONS.md` sur Pi 3 B+, 4 et 5.
 - [ ] Vérifier le redémarrage après coupure de courant, l’absence d’accès Internet et la récupération après une panne d’API ou un fichier illisible.

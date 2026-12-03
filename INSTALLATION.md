@@ -4,9 +4,16 @@
 
 Utiliser Raspberry Pi OS Bookworm ou supérieur en **64 bits (arm64)** sur un Raspberry Pi avec une interface Wi-Fi compatible point d’accès. Les éditions avec bureau et Lite utilisent LightDM pour la session kiosque. Brancher l’écran HDMI. Lancer l’installation depuis la console locale, car l’interface Wi-Fi sélectionnée va devenir un point d’accès. Une liaison Ethernet ou une autre interface réseau peut fournir Internet pendant le provisionnement.
 
+Télécharger l’archive `PiCarousel-<version>-raspberry-pi-arm64.tar.gz` et le fichier `SHA256SUMS` de la version choisie. Placer les deux fichiers dans le même dossier sur le Pi et y ouvrir un terminal. Adapter le numéro de version dans les commandes suivantes. [GitHub Releases](https://github.com/ExecutiveBrice/PiCarousel/releases)
+
 ```sh
-sudo ./scripts/install.sh
+sha256sum --strict --check SHA256SUMS &&
+  tar -xzf 'PiCarousel-<version>-raspberry-pi-arm64.tar.gz' &&
+  cd 'PiCarousel-<version>-raspberry-pi-arm64' &&
+  sudo ./scripts/install.sh
 ```
+
+L’installation depuis cette archive télécharge les dépendances APT et Python. [Préparation d’un paquet hors ligne](#préparer-un-paquet-hors-ligne)
 
 Le script choisit l’interface Wi-Fi intégrée `wlan0` si elle est disponible. S’il manque le pays Wi-Fi, il le demande sur une console interactive. Pour une installation sans interaction ou avec une autre interface, fournir les paramètres explicitement. `FR` ci-dessous est un exemple à remplacer par le code du pays où le Pi est utilisé.
 
@@ -71,6 +78,8 @@ Sur le téléphone, télécharger le fichier signé `.picarousel-update` pendant
 Prévoir sur le Pi de la place pour le transfert, le paquet décompressé et la sauvegarde des médias.
 
 Sur un Pi déjà installé, activer ce bouton en installant par USB ou SSH un dossier hors ligne préparé avec une version qui inclut cette fonctionnalité. Depuis ce dossier, lancer `sudo sh ./scripts/update.sh --offline .` et installer la clé publique comme décrit plus bas. Les commandes de mise à jour en ligne de commande restent disponibles depuis le dossier de la version souhaitée.
+
+Pour une mise à jour avec Internet, vérifier et extraire l’archive de la nouvelle release comme pour une première installation, puis exécuter les commandes suivantes depuis le dossier extrait.
 
 ```sh
 sudo ./scripts/update.sh

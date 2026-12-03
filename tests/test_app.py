@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from picarousel import __version__
 from picarousel.app import create_app
 from picarousel.config import Settings
 from picarousel.catalog import Catalog
@@ -119,7 +120,7 @@ def test_page_references_only_packaged_assets(client, route):
 def test_openapi_documents_rest_contract(client: TestClient):
     response = client.get("/openapi.json")
     assert response.status_code == 200
-    assert response.json()["info"]["version"] == "1.0.0"
+    assert response.json()["info"]["version"] == __version__
     paths = response.json()["paths"]
     assert set(paths) == {f"/api/v1{path}" for path in (
         "/health", "/playlist", "/media", "/media/disk", "/media/unused", "/media/{media_id}",
