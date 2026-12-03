@@ -49,7 +49,7 @@
 ## 1.0 · Validation terrain
 
 - [x] Audit indépendant du code, régressions de sécurité, Swagger hors ligne et workflow GitHub Actions.
-- [x] Vérifier l’archive de déploiement arm64 et automatiser la création du tag et la publication à partir d’un commit de release sur `main`, après les tests et l’audit.
+- [x] Vérifier l’archive de déploiement arm64 et automatiser la création du tag et la publication des nouvelles versions poussées sur `main`, après les tests et l’audit.
 - [ ] Valider la publication GitHub Actions sur le dépôt cible.
 
 - [ ] Exécuter la recette de `SPECIFICATIONS.md` sur Pi 3 B+, 4 et 5.

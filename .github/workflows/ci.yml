@@ -90,6 +90,8 @@ jobs:
       - name: Construire l’archive à partir du commit
         id: archive
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(python -c 'from runpy import run_path; print(run_path("src/picarousel/__init__.py")["__version__"])')
           if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -97,12 +99,10 @@ jobs:
             exit 1
           fi
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
-            subject=$(git log -1 --format=%s HEAD)
-            if [[ "$subject" == "release/$version" ]]; then
+            published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq '.[] | select(.draft == false) | .tag_name')
+            if ! grep -Fxq -e "v$version" -e "$version" <<< "$published_tags"; then
               echo "tag=v$version" >> "$GITHUB_OUTPUT"
-            elif [[ "$subject" == release/* ]]; then
-              echo "::error::Le titre du commit de publication doit être release/$version."
-              exit 1
             fi
           fi
           package="PiCarousel-$version-raspberry-pi-arm64"
