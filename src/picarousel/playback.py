@@ -10,8 +10,8 @@ from threading import RLock
 from picarousel.catalog import MEDIA_TYPES, Catalog
 from picarousel.errors import DomainError
 from picarousel.models import (
-    Command, DisplaySettings, EntryInput, MediaItem, OutputInput, PlaybackEntry, PlaybackMedia, PlayerState, PlaylistDetails, PlaylistInput,
-    PlaylistSummary, PriorityInput,
+    Command, DisplaySettings, EntryDetails, Fit, MediaItem, OutputInput, PlaybackEntry, PlaybackMedia,
+    PlayerState, PlaylistDetails, PlaylistInput, PlaylistMedia, PlaylistSummary, PriorityInput,
 )
 
 
@@ -31,8 +31,15 @@ def display_duration(item: MediaItem | None, seconds: float | None, default: flo
     return default if seconds is None and item is not None and item.kind == "image" else seconds
 
 
-def playback_media(row: sqlite3.Row) -> PlaybackMedia:
-    return PlaybackMedia(**media_item(row).model_dump(), local_url=f"/api/v1/kiosk/local-media/{row['id']}.{row['format']}")
+def playlist_media(row: sqlite3.Row) -> PlaylistMedia:
+    return PlaylistMedia(**media_item(row).model_dump(), fit=row["fit"], display_format=row["display_format"])
+
+
+def playback_media(row: sqlite3.Row, *, priority_fit: Fit | None = None) -> PlaybackMedia:
+    return PlaybackMedia(
+        **media_item(row).model_dump(), local_url=f"/api/v1/kiosk/local-media/{row['id']}.{row['format']}",
+        fit=priority_fit or row["fit"], display_format="a4-portrait" if priority_fit is not None else row["display_format"],
+    )
 
 
 def playback_entry(row: sqlite3.Row, default: float) -> PlaybackEntry:
@@ -108,7 +115,7 @@ class Playback:
         trusted = not offline and self.clock_trusted(stamp)
         now = utc_text(stamp)
         entries = connection.execute("""
-            SELECT media.*, item.duration_seconds, item.starts_at, item.ends_at
+            SELECT media.*, item.duration_seconds, item.starts_at, item.ends_at, item.fit, item.display_format
             FROM playlist_items item JOIN media ON item.media_id = media.id
             WHERE item.playlist_id = ? AND item.enabled = 1 ORDER BY item.position
         """, (row["playlist_id"],)).fetchall()
@@ -130,9 +137,9 @@ class Playback:
                     next_change = boundary
         return Session(row, eligible, datetime.fromisoformat(next_change) if next_change else None, blackout, trusted)
 
-    def public_playlist(self) -> list[MediaItem]:
+    def public_playlist(self) -> list[PlaylistMedia]:
         with self.lock, self.catalog.read() as connection:
-            return [media_item(entry) for entry in self._session(connection).entries if not entry["wifi_qr"]]
+            return [playlist_media(entry) for entry in self._session(connection).entries if not entry["wifi_qr"]]
 
     def replace_wifi_qr(self, connection: sqlite3.Connection, old_id: int | None, new_id: int, *,
                         add_to_active: bool = True) -> None:
@@ -179,11 +186,12 @@ class Playback:
             source = "priority"
             next_entry = current
 
-        media = playback_media(content) if content is not None else None
+        priority_fit = row["fit"] if source == "priority" else None
+        media = playback_media(content, priority_fit=priority_fit) if content is not None else None
         return PlayerState(
             playlist_id=row["playlist_id"], status=row["status"] if media is not None else "idle",
             mode=row["mode"], transition=row["transition"], source=source,
-            fit=row["fit"], background=row["background"], audio=row["audio"],
+            fit=media.fit if media is not None else row["fit"], background=row["background"], audio=row["audio"],
             media=media, duration_seconds=display_duration(media, duration, row["default_duration"]),
             playback_id=f"{row['revision']}:{media.id}" if media is not None else None,
             refresh_at=session.refresh_at, transport=row["status"], command_revision=row["command_revision"],
@@ -224,11 +232,15 @@ class Playback:
 
     def set_display_settings(self, settings: DisplaySettings) -> DisplaySettings:
         with self.lock, self.catalog.write() as connection:
-            connection.execute("""
+            values = settings.model_dump()
+            if "fit" not in settings.model_fields_set:
+                values["fit"] = None
+            row = connection.execute("""
                 UPDATE display_settings SET orientation = :orientation, duration_seconds = :duration_seconds,
-                    transition = :transition, fit = :fit WHERE id = 1
-            """, settings.model_dump())
-        return settings
+                    transition = :transition, fit = COALESCE(:fit, fit) WHERE id = 1
+                RETURNING orientation, duration_seconds, transition, fit
+            """, values).fetchone()
+        return DisplaySettings(**dict(row))
 
     def command(self, command: Command) -> PlayerState:
         with self.lock, self.catalog.write() as connection:
@@ -302,10 +314,10 @@ class Playback:
         if row is None:
             raise DomainError(404, "Playlist introuvable.")
         items = connection.execute("""
-            SELECT media_id, duration_seconds, enabled, starts_at, ends_at
+            SELECT media_id, duration_seconds, enabled, starts_at, ends_at, fit, display_format
             FROM playlist_items WHERE playlist_id = ? ORDER BY position
         """, (playlist_id,)).fetchall()
-        return PlaylistDetails(**dict(row), items=[EntryInput.model_validate(dict(item)) for item in items])
+        return PlaylistDetails(**dict(row), items=[EntryDetails.model_validate(dict(item)) for item in items])
 
     def list_playlists(self) -> list[PlaylistSummary]:
         with self.lock, self.catalog.read() as connection:
@@ -339,6 +351,8 @@ class Playback:
                 for field in ("transition", "fit"):
                     if field not in playlist.model_fields_set:
                         values[field] = defaults[field]
+            elif "fit" not in playlist.model_fields_set:
+                values["fit"] = previous.fit
             presentation = tuple(values[field] for field in ("name", "mode", "transition", "fit", "background", "audio"))
             if previous is None:
                 playlist_id = connection.execute(
@@ -352,16 +366,24 @@ class Playback:
                 )
                 connection.execute("DELETE FROM playlist_items WHERE playlist_id = ?", (playlist_id,))
 
+            previous_items = {item.media_id: item for item in previous.items} if previous is not None else {}
+            entries = []
+            for index, item in enumerate(playlist.items):
+                old_item = previous_items.get(item.media_id)
+                fit = values["fit"] if old_item is None or "fit" in playlist.model_fields_set else old_item.fit
+                display_format = item.display_format
+                if old_item is not None and "display_format" not in item.model_fields_set:
+                    display_format = old_item.display_format
+                entries.append((
+                    playlist_id, item.media_id, index, item.duration_seconds, item.enabled,
+                    utc_text(item.starts_at), utc_text(item.ends_at), item.fit or fit, display_format,
+                ))
             try:
                 connection.executemany("""
                     INSERT INTO playlist_items (
-                        playlist_id, media_id, position, duration_seconds, enabled, starts_at, ends_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, [
-                    (playlist_id, item.media_id, index, item.duration_seconds, item.enabled,
-                     utc_text(item.starts_at), utc_text(item.ends_at))
-                    for index, item in enumerate(playlist.items)
-                ])
+                        playlist_id, media_id, position, duration_seconds, enabled, starts_at, ends_at, fit, display_format
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, entries)
             except sqlite3.IntegrityError as error:
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
                     raise DomainError(404, "Un média de la playlist est introuvable.") from error

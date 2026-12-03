@@ -111,19 +111,27 @@ test("l’image du QR Wi-Fi suit la minuterie habituelle des images", async () =
 
 test("à la fin du timer, les affiches existantes glissent et la suivante arrive à droite", async () => {
     const h = harness();
+    const first = {...a, fit: "cover", display_format: "4:5"};
+    const next = {...c, fit: "stretch", display_format: "16:9"};
     const d = media(4);
-    await h.respond(snapshot(a, {queue: [a, c, d], next_media: c}));
+    await h.respond(snapshot(first, {queue: [first, next, d], next_media: next}));
     const poster = (position) => h.screen.children.find((frame) => frame.dataset.position === position);
     const center = poster("center");
     const right = poster("right");
     assert.equal(poster("left").children[0].src, d.url);
     assert.equal(right.children[0].src, c.url);
+    assert.equal(center.style.get("--poster-ratio"), 4 / 5);
+    assert.equal(right.style.get("--poster-ratio"), 16 / 9);
+    assert.equal(right.style.get("--player-fit"), "fill");
     h.screen.child.dispatchEvent(new Event("load"));
     h.timers.get(h.run("view.timer")).callback();
-    await h.respond(snapshot(c, {queue: [a, c, d], next_media: d}));
+    await h.respond(snapshot(next, {queue: [first, next, d], next_media: d}));
     assert.equal(poster("left"), center);
     assert.equal(poster("center"), right);
     assert.equal(poster("right").children[0].src, d.url);
+    assert.equal(poster("left").style.get("--player-fit"), "cover");
+    assert.equal(poster("center").style.get("--player-fit"), "fill");
+    assert.equal(poster("right").style.get("--poster-ratio"), 210 / 297);
     assert.equal(h.screen.children.length, 3);
     assert.equal(poster("left")["aria-hidden"], "true");
     assert.equal(poster("center")["aria-hidden"], undefined);
@@ -167,7 +175,7 @@ test("un changement à chaud attend la fin, une commande explicite prend effet",
     assert.equal(current.parentNode.dataset.position, "left");
     assert.equal(video.muted, false);
     assert.equal(video.loop, false);
-    assert.equal(h.body.style.get("--player-fit"), "fill");
+    assert.equal(right.style.get("--player-fit"), "fill");
     assert.equal(h.body.style.get("--player-background"), "#123456");
     video.dispatchEvent(new Event("playing"));
     assert.equal(h.screen.dataset.transition, "slide");

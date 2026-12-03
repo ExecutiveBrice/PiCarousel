@@ -63,6 +63,30 @@ test("le tableau de bord se charge automatiquement", () => {
     assert.doesNotMatch(html, /id="(?:login-form|logout|keys-form)"/);
 });
 
+test("les choix de cadrage modifient seulement l’entrée sélectionnée", () => {
+    const h = harness();
+    h.context.document.createElement = () => ({
+        children: [],
+        append(node) { this.children.push(node); },
+        addEventListener(type, handler) { this[type] = handler; },
+    });
+    h.run(`
+        const first = {fit: "contain", display_format: "a4-portrait"};
+        const second = {...first};
+        const fit = entrySelect(first, "fit", "Ajustement", mediaFits).children[0];
+        const format = entrySelect(first, "display_format", "Format d’affichage", imageFormats).children[0];
+        fit.value = "cover";
+        fit.change();
+        format.value = "4:5";
+        format.change();
+    `);
+    assert.equal(h.run("first.fit"), "cover");
+    assert.equal(h.run("first.display_format"), "4:5");
+    assert.equal(h.run("second.fit"), "contain");
+    assert.equal(h.run("second.display_format"), "a4-portrait");
+    assert.equal(h.run('format.children.find((option) => option.value === "4:5").textContent'), "Instagram (4:5)");
+});
+
 test("la mise à jour désactive le bouton jusqu'au retour du Pi", () => {
     const h = harness();
     const button = h.run('$("update-start")');

@@ -132,7 +132,11 @@ def test_openapi_documents_rest_contract(client: TestClient):
     media_responses = paths["/api/v1/media/{media_id}"]["get"]["responses"]
     assert {"200", "206", "404", "416", "422"} <= media_responses.keys()
     assert "video/mp4" in media_responses["200"]["content"]
-    assert response.json()["components"]["schemas"]["MediaDetails"]["properties"]["wifi_qr"]["type"] == "boolean"
+    schemas = response.json()["components"]["schemas"]
+    assert schemas["MediaDetails"]["properties"]["wifi_qr"]["type"] == "boolean"
+    assert schemas["EntryInput"]["properties"]["display_format"]["default"] == "a4-portrait"
+    assert set(schemas["PlaylistMedia"]["required"]) >= {"fit", "display_format"}
+    assert schemas["PlaylistInput"]["properties"]["fit"]["deprecated"] is True
     upload = paths["/api/v1/media"]["post"]
     assert {"201", "400", "403", "409", "413", "415", "503", "507"} <= upload["responses"].keys()
     assert upload["requestBody"]["content"]["multipart/form-data"]["schema"]["required"] == ["files"]

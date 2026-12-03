@@ -44,6 +44,33 @@ def command(client, action):
     return response.json()
 
 
+def test_framing_is_saved_per_playlist_entry_and_returned_for_playback(client):
+    first, second = add_images(client, ("red", "green"))
+    items = [
+        {"media_id": first, "fit": "cover", "display_format": "4:5"},
+        {"media_id": second, "fit": "stretch", "display_format": "16:9"},
+    ]
+    playlist_id = create_playlist(client, "Formats", items)
+
+    def framing(entries):
+        return [(entry["fit"], entry["display_format"]) for entry in entries]
+
+    expected = [("cover", "4:5"), ("stretch", "16:9")]
+    current = active(client, playlist_id)
+    assert framing([current["media"], current["next_media"]]) == expected
+    assert framing(current["queue"]) == expected
+    assert framing(client.get("/api/v1/playlist").json()["items"]) == expected
+
+    url = f"/api/v1/playlists/{playlist_id}"
+    reordered = {"name": "Formats", "items": [{"media_id": second}, {"media_id": first}]}
+    updated = client.put(url, json=reordered)
+    assert updated.status_code == 200
+    assert framing(updated.json()["items"]) == expected[::-1]
+    invalid = [{**items[0], "display_format": "8:3"}]
+    assert client.put(url, json={**reordered, "items": invalid}).status_code == 422
+    assert framing(client.get(url).json()["items"]) == expected[::-1]
+
+
 def test_playlist_crud_replaces_in_order_and_changes_active(client):
     ids = add_images(client)
     morning = create_playlist(client, "Matin", [{"media_id": ids[0]}])

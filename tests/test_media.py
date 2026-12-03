@@ -8,9 +8,12 @@ def test_playlist_orders_media_and_exposes_relative_urls(client: TestClient, cat
     response = client.get("/api/v1/playlist")
     assert response.status_code == 200
     assert response.json() == {"items": [
-        {"id": 1, "name": "Bienvenue", "kind": "image", "url": "/api/v1/media/1"},
-        {"id": 2, "name": "Affiche", "kind": "image", "url": "/api/v1/media/2"},
-        {"id": 3, "name": "Vidéo", "kind": "video", "url": "/api/v1/media/3"},
+        {"id": 1, "name": "Bienvenue", "kind": "image", "url": "/api/v1/media/1",
+         "wifi_qr": False, "fit": "contain", "display_format": "a4-portrait"},
+        {"id": 2, "name": "Affiche", "kind": "image", "url": "/api/v1/media/2",
+         "wifi_qr": False, "fit": "contain", "display_format": "a4-portrait"},
+        {"id": 3, "name": "Vidéo", "kind": "video", "url": "/api/v1/media/3",
+         "wifi_qr": False, "fit": "contain", "display_format": "a4-portrait"},
     ]}
 
 

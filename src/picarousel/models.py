@@ -9,6 +9,7 @@ Duration = Annotated[float, Field(gt=0, le=86400, allow_inf_nan=False)]
 PlaylistMode = Literal["sequential", "shuffle"]
 Transition = Literal["cut", "fade", "slide"]
 Fit = Literal["contain", "cover", "stretch"]
+DisplayFormat = Literal["a4-portrait", "a4-landscape", "16:9", "4:5", "1:1", "9:16", "4:3"]
 Background = Annotated[str, StringConstraints(pattern=r"^#[0-9a-fA-F]{6}$")]
 Transport = Literal["playing", "paused"]
 Command = Literal["play", "pause", "resume", "next", "previous", "finish-priority"]
@@ -38,8 +39,13 @@ class MediaItem(BaseModel):
     wifi_qr: bool = False
 
 
+class PlaylistMedia(MediaItem):
+    fit: Fit
+    display_format: DisplayFormat
+
+
 class PublicPlaylist(BaseModel):
-    items: list[MediaItem]
+    items: list[PlaylistMedia]
 
 
 class MediaDetails(MediaItem):
@@ -63,6 +69,8 @@ class DiskUsage(BaseModel):
 
 class EntryInput(InputModel):
     media_id: Identifier
+    fit: Fit | None = Field(default=None, description="Ajustement dans le cadre de ce média.")
+    display_format: DisplayFormat = "a4-portrait"
     duration_seconds: Duration | None = None
     enabled: bool = True
     starts_at: AwareDatetime | None = None
@@ -87,7 +95,7 @@ class PlaylistInput(InputModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     mode: PlaylistMode = "sequential"
     transition: Transition = "cut"
-    fit: Fit = "contain"
+    fit: Fit = Field(default="contain", deprecated=True, description="Valeur historique pour les entrées sans ajustement.")
     background: Background = "#000000"
     audio: bool = False
     edit_revision: Annotated[int, Field(ge=0)] | None = None
@@ -105,15 +113,19 @@ class PlaylistSummary(BaseModel):
     name: str
     mode: PlaylistMode
     transition: Transition
-    fit: Fit
+    fit: Fit = Field(json_schema_extra={"deprecated": True})
     background: Background
     audio: bool
     active: bool
 
 
+class EntryDetails(EntryInput):
+    fit: Fit
+
+
 class PlaylistDetails(PlaylistSummary):
     edit_revision: int = 0
-    items: list[EntryInput]
+    items: list[EntryDetails]
 
 
 class PriorityInput(InputModel):
@@ -125,7 +137,7 @@ class KioskAdvance(InputModel):
     playback_id: Annotated[str, Field(min_length=1, max_length=60, pattern=r"^\d+:[1-9]\d*$")]
 
 
-class PlaybackMedia(MediaItem):
+class PlaybackMedia(PlaylistMedia):
     local_url: str
 
 
@@ -175,7 +187,7 @@ class DisplaySettings(InputModel):
     orientation: Orientation = "auto"
     duration_seconds: Duration = 8
     transition: Transition = "cut"
-    fit: Fit = "contain"
+    fit: Fit = Field(default="contain", deprecated=True)
 
 
 class OutputInput(InputModel):

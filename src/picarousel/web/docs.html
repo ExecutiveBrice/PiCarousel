@@ -47,18 +47,19 @@
                 <li><code>GET /playlists/{playlist_id}</code> retourne les réglages et entrées. <code>PUT /playlists/{playlist_id}</code> remplace ce document et <code>DELETE /playlists/{playlist_id}</code> supprime une playlist inactive.</li>
                 <li><code>POST /playlists/{playlist_id}/activate</code> sélectionne la playlist pour la prochaine transition. Ajoutez <code>?immediate=true</code> pour changer le média immédiatement.</li>
             </ul>
-            <p>Le tableau <code>items</code> détermine l’ordre. Le mode vaut <code>sequential</code> ou <code>shuffle</code>. Utilisez <code>cut</code>, <code>fade</code> ou <code>slide</code> pour l’entrée de la nouvelle affiche à droite. Le paramètre <code>fit</code> règle le cadrage du média dans le cadre A4 portrait avec <code>contain</code>, <code>cover</code> ou <code>stretch</code>. Le fond <code>background</code> accepte une couleur hexadécimale à six chiffres. Activez le son avec <code>audio: true</code>. Les dates s’expriment avec un fuseau horaire. Le début est inclus et la fin est exclue.</p>
+            <p>Le tableau <code>items</code> détermine l’ordre. Le mode vaut <code>sequential</code> ou <code>shuffle</code>. Utilisez <code>cut</code>, <code>fade</code> ou <code>slide</code> pour l’entrée de la nouvelle affiche à droite. Le fond <code>background</code> accepte une couleur hexadécimale à six chiffres. Activez le son avec <code>audio: true</code>. Les dates s’expriment avec un fuseau horaire. Le début est inclus et la fin est exclue.</p>
+            <p>Dans chaque entrée, <code>fit</code> affiche le média en entier (<code>contain</code>), remplit le cadre avec recadrage (<code>cover</code>) ou étire le média (<code>stretch</code>). <code>display_format</code> définit les proportions du cadre. Les valeurs sont <code>a4-portrait</code> (par défaut), <code>a4-landscape</code>, <code>16:9</code>, <code>4:5</code> (Instagram), <code>1:1</code>, <code>9:16</code> et <code>4:3</code>. Le lecteur et la playlist publique retournent ces deux champs sur les médias.</p>
+            <p>Le champ <code>fit</code> à la racine reste accepté pour les anciens clients et s’applique aux entrées envoyées sans ajustement. Lorsque le champ est omis aux deux niveaux lors d’une modification, les entrées existantes conservent leur ajustement.</p>
             <p>Pour éviter d’écraser la modification d’un autre administrateur, transmettez au <code>PUT</code> la valeur <code>edit_revision</code> renvoyée par le <code>GET</code>. En cas de <code>409</code>, récupérez la dernière version de la playlist.</p>
             <pre><code>{
   "name": "Accueil",
   "mode": "sequential",
   "transition": "fade",
-  "fit": "contain",
   "background": "#000000",
   "audio": false,
   "items": [
-    {"media_id": 1, "duration_seconds": 12, "enabled": true},
-    {"media_id": 2, "starts_at": "2026-11-25T09:00:00+01:00"}
+    {"media_id": 1, "duration_seconds": 12, "fit": "cover", "display_format": "4:5"},
+    {"media_id": 2, "fit": "contain", "display_format": "16:9", "starts_at": "2026-11-25T09:00:00+01:00"}
   ]
 }</code></pre>
         </section>

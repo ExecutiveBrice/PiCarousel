@@ -17,7 +17,8 @@
 
 ## Lecteur kiosque
 
-- [x] Carrousel A4 portrait sur écrans portrait et paysage, réglage des durées, du son, du fond, de l'ajustement et de l'entrée à droite.
+- [x] Carrousel sur écrans portrait et paysage, réglage des durées, du son, du fond et de l’entrée à droite.
+- [x] Ajustement par entrée et choix de formats prédéfinis pour les images.
 - [x] Affiches latérales précédente et suivante, miniatures vidéo, actualisation entre deux médias, reconnexion WebSocket et lecture de secours en mémoire.
 - [x] Tests du contrat API, de la migration SQLite et de la logique du navigateur.
 

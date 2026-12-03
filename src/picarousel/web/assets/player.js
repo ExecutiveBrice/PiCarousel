@@ -3,6 +3,15 @@
 const REFRESH_MS = 15000;
 const MEDIA_TIMEOUT_MS = 10000;
 const RETRY_MS = 1000;
+const displayRatios = new Map([
+    ["a4-portrait", 210 / 297],
+    ["a4-landscape", 297 / 210],
+    ["16:9", 16 / 9],
+    ["4:5", 4 / 5],
+    ["1:1", 1],
+    ["9:16", 9 / 16],
+    ["4:3", 4 / 3],
+]);
 
 const screen = document.querySelector("#screen");
 const message = document.querySelector("#message");
@@ -86,6 +95,12 @@ function mediaSource(item) {
     return !preview && item.local_url ? item.local_url : item.url;
 }
 
+function styleCard(card, item, defaultFit = "contain") {
+    const fit = item.fit ?? defaultFit;
+    card.frame.style.setProperty("--player-fit", fit === "stretch" ? "fill" : fit);
+    card.frame.style.setProperty("--poster-ratio", displayRatios.get(item.display_format) ?? displayRatios.get("a4-portrait"));
+}
+
 function createCard(item) {
     const frame = document.createElement("div");
     frame.className = "poster";
@@ -122,6 +137,7 @@ function placeCard(card, position) {
 
 function sideCard(item, position) {
     const card = createCard(item);
+    styleCard(card, item, snapshot?.fit);
     card.image.src = card.thumbnail ?? card.url;
     placeCard(card, position);
     return card;
@@ -144,6 +160,8 @@ function updateNeighbors(previous = null) {
     if (rightCard?.url !== (candidate ? mediaSource(candidate) : undefined)) {
         releaseCard(rightCard);
         rightCard = candidate ? sideCard(candidate, "right") : null;
+    } else if (rightCard) {
+        styleCard(rightCard, candidate, snapshot?.fit);
     }
     if (previous || !candidate || leftCard?.url === view.card.url) {
         releaseCard(leftCard);
@@ -308,6 +326,7 @@ function applyState(next) {
         return;
     }
     if (!changed && view) {
+        styleCard(view.card, state.media, state.fit);
         setTransport(view);
         updateNeighbors();
         return;
@@ -315,7 +334,6 @@ function applyState(next) {
 
     let previous = releaseView(true);
     document.body.style.setProperty("--player-background", state.background ?? "#000000");
-    document.body.style.setProperty("--player-fit", state.fit === "stretch" ? "fill" : state.fit ?? "contain");
     screen.dataset.transition = state.transition ?? "cut";
     let card;
     const url = mediaSource(state.media);
@@ -327,6 +345,7 @@ function applyState(next) {
         rightCard = null;
     }
     card ??= createCard(state.media);
+    styleCard(card, state.media, state.fit);
     const video = state.media.kind === "video";
     const element = video ? document.createElement("video") : card.image;
     const current = {

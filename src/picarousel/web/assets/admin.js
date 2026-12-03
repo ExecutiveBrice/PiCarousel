@@ -10,6 +10,20 @@ function text(id, value) {
 }
 const rules = {maxFile: 128 * 1024 ** 2, maxBatch: 256 * 1024 ** 2, maxCount: 8};
 const states = {playing: "Diffusion en cours", paused: "En pause", idle: "En attente"};
+const mediaFits = {
+    contain: "Afficher en entier",
+    cover: "Remplir (recadrer)",
+    stretch: "Étirer",
+};
+const imageFormats = {
+    "a4-portrait": "A4 portrait",
+    "a4-landscape": "A4 paysage",
+    "16:9": "16:9 paysage",
+    "4:5": "Instagram (4:5)",
+    "1:1": "Carré (1:1)",
+    "9:16": "Story (9:16)",
+    "4:3": "4:3 paysage",
+};
 let tab = "dashboard";
 let library = [];
 let playlists = [];
@@ -501,7 +515,6 @@ async function openEditor(id, duplicate = false) {
     fields.name.value = duplicate ? `${details.name.slice(0, 112)} (copie)` : details?.name ?? "";
     fields.mode.value = details?.mode ?? "sequential";
     fields.transition.value = details?.transition ?? defaults?.transition ?? "";
-    fields.fit.value = details?.fit ?? defaults?.fit ?? "";
     fields.background.value = details?.background ?? "#000000";
     fields.audio.checked = details?.audio ?? false;
     $("playlist-editor").hidden = false;
@@ -532,6 +545,18 @@ function field(title, input) {
     return label;
 }
 
+function entrySelect(item, key, title, choices) {
+    const select = el("select");
+    for (const [value, label] of Object.entries(choices)) {
+        const option = el("option", label);
+        option.value = value;
+        select.append(option);
+    }
+    select.value = item[key];
+    select.addEventListener("change", () => { item[key] = select.value; });
+    return field(title, select);
+}
+
 function reorder(from, to) {
     if (from === to || to < 0 || to >= draft.items.length) {
         return;
@@ -544,9 +569,11 @@ function reorder(from, to) {
 
 function renderEditorItems() {
     const used = new Set(draft.items.map((item) => item.media_id));
+    const mediaById = new Map(library.map((media) => [media.id, media]));
     mediaOptions($("entry-choice"), library.filter((item) => !used.has(item.id)));
     const entries = draft.items.map((item, index) => {
-        const name = library.find((media) => media.id === item.media_id)?.name ?? `Média ${item.media_id}`;
+        const media = mediaById.get(item.media_id);
+        const name = media?.name ?? `Média ${item.media_id}`;
         const row = el("li", "", "editor-entry");
         const header = el("div", "", "entry-head");
         const handle = el("span", "Glisser", "drag-handle");
@@ -587,6 +614,10 @@ function renderEditorItems() {
         length.placeholder = "Par défaut";
         length.addEventListener("input", () => { item.duration_seconds = length.value === "" ? null : Number(length.value); });
         inputs.append(enabledLabel, field("Durée (s)", length));
+        inputs.append(entrySelect(item, "fit", "Ajustement", mediaFits));
+        if (media?.kind === "image") {
+            inputs.append(entrySelect(item, "display_format", "Format d’affichage", imageFormats));
+        }
         for (const [key, title] of [["starts_at", "Début"], ["ends_at", "Fin"]]) {
             const date = el("input");
             date.type = "datetime-local";
@@ -619,7 +650,10 @@ function renderEditorItems() {
 $("add-entry").addEventListener("click", () => {
     const id = Number($("entry-choice").value);
     if (id && draft && !draft.items.some((item) => item.media_id === id)) {
-        draft.items.push({media_id: id, enabled: true, duration_seconds: null, starts_at: null, ends_at: null});
+        draft.items.push({
+            media_id: id, enabled: true, duration_seconds: null, starts_at: null, ends_at: null,
+            fit: "contain", display_format: "a4-portrait",
+        });
         renderEditorItems();
     }
 });
@@ -631,7 +665,7 @@ bindForm("playlist-editor", async () => {
         method: id ? "PUT" : "POST", data: {
             name: fields.name.value.trim(), mode: fields.mode.value,
             ...(id || fields.transition.value ? {transition: fields.transition.value} : {}),
-            ...(id || fields.fit.value ? {fit: fields.fit.value} : {}), background: fields.background.value, audio: fields.audio.checked, items,
+            background: fields.background.value, audio: fields.audio.checked, items,
             ...(id ? {edit_revision: editRevision} : {}),
         },
     });
@@ -677,8 +711,8 @@ async function loadSettings() {
         api("/settings/display"), api("/system/status"), api("/settings/hotspot"), api("/settings/clock"),
     ]);
     const fields = $("display-form").elements;
-    for (const [key, value] of Object.entries(display)) {
-        fields[key].value = value;
+    for (const key of ["orientation", "duration_seconds", "transition"]) {
+        fields[key].value = display[key];
     }
     $("hostname").value = system.hostname;
     $("hostname-form").querySelector("button").disabled = !system.manageable;
@@ -782,8 +816,8 @@ bindForm("clock-form", async () => {
 });
 
 bindForm("display-form", async () => {
-    const {orientation, duration_seconds, transition, fit} = Object.fromEntries(new FormData($("display-form")));
-    await api("/settings/display", {method: "PUT", data: {orientation, duration_seconds: Number(duration_seconds), transition, fit}});
+    const {orientation, duration_seconds, transition} = Object.fromEntries(new FormData($("display-form")));
+    await api("/settings/display", {method: "PUT", data: {orientation, duration_seconds: Number(duration_seconds), transition}});
     feedback("Réglages d’affichage enregistrés.");
 });
 bindForm("hostname-form", async () => {

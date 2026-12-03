@@ -25,7 +25,7 @@ MEDIA_TYPES = {
     "mp4": "video/mp4",
     "webm": "video/webm",
 }
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 logger = logging.getLogger(__name__)
 
 PLAYLIST_SCHEMA = """
@@ -170,7 +170,7 @@ class Catalog:
                     self._migrate_media(connection)
             elif version == 2:
                 self._migrate_presentation(connection)
-            elif version not in (3, 4, 5, SCHEMA_VERSION):
+            elif version not in (3, 4, 5, 6, SCHEMA_VERSION):
                 raise RuntimeError(f"Version du catalogue SQLite non prise en charge ({version}).")
             if version < 4:
                 for statement in ADMIN_SCHEMA:
@@ -180,6 +180,20 @@ class Catalog:
             if version < 6:
                 connection.execute("ALTER TABLE media ADD COLUMN wifi_qr INTEGER NOT NULL DEFAULT 0 CHECK (wifi_qr IN (0, 1))")
                 connection.execute("CREATE TABLE wifi_enrollment (id INTEGER PRIMARY KEY CHECK (id = 1), digest TEXT NOT NULL)")
+            if version < 7:
+                connection.execute("""
+                    ALTER TABLE playlist_items ADD COLUMN fit TEXT NOT NULL DEFAULT 'contain'
+                    CHECK (fit IN ('contain', 'cover', 'stretch'))
+                """)
+                connection.execute("""
+                    ALTER TABLE playlist_items ADD COLUMN display_format TEXT NOT NULL DEFAULT 'a4-portrait'
+                    CHECK (display_format IN ('a4-portrait', 'a4-landscape', '16:9', '4:5', '1:1', '9:16', '4:3'))
+                """)
+                connection.execute("""
+                    UPDATE playlist_items SET fit = (
+                        SELECT fit FROM playlists WHERE id = playlist_items.playlist_id
+                    )
+                """)
             if version < SCHEMA_VERSION:
                 if connection.execute("PRAGMA foreign_key_check").fetchone():
                     raise RuntimeError("Références invalides dans le catalogue migré.")

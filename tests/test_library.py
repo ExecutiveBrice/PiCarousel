@@ -349,7 +349,7 @@ def test_migration_retains_v1_order_urls_and_deduplication(data_dir):
         assert client.get("/api/v1/media/4").status_code == 404
         assert upload(client, "new.png", image_bytes()).json()[0]["id"] > 7
     with closing(sqlite3.connect(data_dir / "catalog.sqlite3")) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 7
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -371,3 +371,30 @@ def test_v5_migration_keeps_existing_media_public(data_dir):
         item, = client.get("/api/v1/playlist").json()["items"]
         assert item["id"] == 9 and not item["wifi_qr"]
         assert client.get(item["url"]).content == image
+
+
+def test_v6_migration_keeps_each_playlists_framing(data_dir):
+    from picarousel.catalog import ADMIN_SCHEMA, SCHEMA
+
+    catalog = Catalog(data_dir)
+    catalog.prepare_directories()
+    with closing(sqlite3.connect(catalog.database_path)) as connection, connection:
+        for statement in (*SCHEMA, *ADMIN_SCHEMA):
+            connection.execute(statement)
+        connection.execute("ALTER TABLE playlists ADD COLUMN edit_revision INTEGER NOT NULL DEFAULT 0")
+        connection.execute("ALTER TABLE media ADD COLUMN wifi_qr INTEGER NOT NULL DEFAULT 0")
+        connection.execute("CREATE TABLE wifi_enrollment (id INTEGER PRIMARY KEY CHECK (id = 1), digest TEXT NOT NULL)")
+        connection.execute("UPDATE playlists SET fit = 'cover' WHERE id = 1")
+        connection.execute("INSERT INTO playlists (id, name, mode, transition, fit) VALUES (2, 'Autre', 'sequential', 'cut', 'stretch')")
+        connection.execute("INSERT INTO media (id, name, format) VALUES (9, 'Affiche', 'png')")
+        connection.executemany("""
+            INSERT INTO playlist_items (playlist_id, media_id, position, enabled) VALUES (?, 9, 0, 1)
+        """, [(1,), (2,)])
+        connection.execute("PRAGMA user_version = 6")
+    catalog.media_path(9, "png").write_bytes(image_bytes())
+    with TestClient(create_app(Settings(data_dir=data_dir))) as client:
+        for playlist_id, fit in [(1, "cover"), (2, "stretch")]:
+            item, = client.get(f"/api/v1/playlists/{playlist_id}").json()["items"]
+            assert (item["media_id"], item["fit"], item["display_format"]) == (9, fit, "a4-portrait")
+        item, = client.get("/api/v1/playlist").json()["items"]
+        assert (item["fit"], item["display_format"]) == ("cover", "a4-portrait")

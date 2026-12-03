@@ -92,11 +92,12 @@ pre {
 
 .player .poster {
     --side-offset: min(30cqw, 85%);
+    --poster-ratio: calc(210 / 297);
     position: absolute;
     top: 50%;
     left: 50%;
-    width: min(54cqw, calc(90cqh * 210 / 297));
-    aspect-ratio: 210 / 297;
+    width: min(100cqw, calc(100cqh * var(--poster-ratio)));
+    aspect-ratio: var(--poster-ratio);
     overflow: hidden;
     background: var(--player-background, #000);
     box-shadow: 0 0 1.5rem #0008;
