@@ -92,7 +92,7 @@ def test_install_defaults_random_psk_and_ethernet(network):
     assert len(password) == 32
     assert not any(password in arg for command in sim.commands for arg in command)
     assert stat.S_IMODE(hotspot.profile.stat().st_mode) == 0o600
-    for line in ["mode=ap", "band=bg", "autoconnect=true", "method=shared",
+    for line in ["mode=ap", "band=bg", "channel=6", "autoconnect=true", "method=shared",
                  "address1=192.168.4.1/24", "may-fail=false", "never-default=true", "key-mgmt=wpa-psk",
                  "proto=rsn;", f"psk={password}"]:
         assert line in sim.loaded.splitlines()
@@ -345,6 +345,23 @@ def test_reconcile_repairs_an_active_profile_with_stale_credentials(network, rec
     sim.commands.clear()
     hotspot.ensure()
     assert not any("down" in command or "up" in command for command in sim.commands)
+
+
+def test_install_moves_an_existing_hotspot_to_channel_6_without_changing_credentials(network):
+    hotspot, sim = network
+    hotspot.install("wlan0")
+    confirmed = helper.load(hotspot.active)
+    previous_profile = helper.keyfile(confirmed).replace("channel=6\n", "")
+    hotspot.profile.write_bytes(previous_profile.encode("utf-8"))
+    sim.loaded = previous_profile
+    sim.commands.clear()
+
+    hotspot.install("wlan0")
+
+    assert "channel=6" in sim.loaded.splitlines()
+    assert helper.load(hotspot.active) == confirmed
+    assert any("down" in command for command in sim.commands)
+    assert any("up" in command for command in sim.commands)
 
 
 def test_watchdog_recovers_an_interrupted_console_reset(network):

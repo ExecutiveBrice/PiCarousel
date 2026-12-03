@@ -97,6 +97,7 @@ autoconnect-retries=0
 [wifi]
 mode=ap
 band=bg
+channel=6
 ssid={ssid}
 
 [wifi-security]
