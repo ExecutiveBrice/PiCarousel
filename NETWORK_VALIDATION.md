@@ -32,7 +32,7 @@ Ajouter le nom de l'interface après `--wifi` pour la choisir explicitement. Les
 | Étape | Observation attendue |
 | --- | --- |
 | Radio | Wi-Fi activé, interface en mode `AP` sur le canal 6 en 2,4 GHz et profil `PiCarousel-hotspot` actif sur `192.168.4.1/24`. |
-| Association | Le téléphone apparaît parmi les stations associées, ou la tentative est visible dans les journaux. Oublier le réseau enregistré et ressaisir les identifiants vus sur la console pour tester sans QR. |
+| Association | Le téléphone apparaît parmi les stations associées, ou la tentative est visible dans les journaux. Oublier le réseau enregistré et ressaisir le mot de passe affiché par `sudo /usr/libexec/picarousel-hotspot credentials` pour tester sans QR. Sous Windows, `netsh wlan show interfaces` affiche après connexion l'authentification WPA2-Personal et le chiffrement CCMP. |
 | DHCP | `dnsmasq` écoute en UDP sur le port 67, le téléphone obtient une adresse `192.168.4.x` et les journaux peuvent montrer un `DHCPACK`. Les voisins IPv4 sont une indication complémentaire après du trafic. |
 | HTTP | La sonde locale reçoit l'état de santé via Nginx. Depuis le téléphone, ouvrir `http://192.168.4.1/` et accepter de conserver la connexion Wi-Fi si le téléphone indique l'absence d'Internet. |
 

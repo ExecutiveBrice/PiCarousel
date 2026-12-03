@@ -85,6 +85,7 @@ def keyfile(config: dict) -> str:
     ssid = ";".join(str(byte) for byte in config["ssid"].encode()) + ";"
     # Échappement GKeyFile. La clé Wi-Fi ne passe jamais dans les arguments d’un processus.
     password = config["password"].replace("\\", "\\\\").replace(" ", "\\s")
+    # pmf=1 désactive le mode de transition WPA3 de wpa_supplicant.
     return f"""[connection]
 id={PROFILE}
 uuid={config['uuid']}
@@ -103,6 +104,10 @@ ssid={ssid}
 [wifi-security]
 key-mgmt=wpa-psk
 proto=rsn;
+pairwise=ccmp;
+group=ccmp;
+pmf=1
+wps-method=1
 psk={password}
 psk-flags=0
 

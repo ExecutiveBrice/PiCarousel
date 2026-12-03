@@ -94,7 +94,7 @@ def test_install_defaults_random_psk_and_ethernet(network):
     assert stat.S_IMODE(hotspot.profile.stat().st_mode) == 0o600
     for line in ["mode=ap", "band=bg", "channel=6", "autoconnect=true", "method=shared",
                  "address1=192.168.4.1/24", "may-fail=false", "never-default=true", "key-mgmt=wpa-psk",
-                 "proto=rsn;", f"psk={password}"]:
+                 "proto=rsn;", "pairwise=ccmp;", "group=ccmp;", "pmf=1", "wps-method=1", f"psk={password}"]:
         assert line in sim.loaded.splitlines()
     hotspot.install("wlan0")
     assert hotspot.status(reveal=True)["password"] == password
@@ -347,18 +347,19 @@ def test_reconcile_repairs_an_active_profile_with_stale_credentials(network, rec
     assert not any("down" in command or "up" in command for command in sim.commands)
 
 
-def test_install_moves_an_existing_hotspot_to_channel_6_without_changing_credentials(network):
+@pytest.mark.parametrize("setting", ["channel=6", "wps-method=1", "pmf=1", "pairwise=ccmp;", "group=ccmp;"])
+def test_install_applies_new_profile_settings_without_changing_credentials(network, setting):
     hotspot, sim = network
     hotspot.install("wlan0")
     confirmed = helper.load(hotspot.active)
-    previous_profile = helper.keyfile(confirmed).replace("channel=6\n", "")
+    previous_profile = helper.keyfile(confirmed).replace(setting + "\n", "")
     hotspot.profile.write_bytes(previous_profile.encode("utf-8"))
     sim.loaded = previous_profile
     sim.commands.clear()
 
     hotspot.install("wlan0")
 
-    assert "channel=6" in sim.loaded.splitlines()
+    assert setting in sim.loaded.splitlines()
     assert helper.load(hotspot.active) == confirmed
     assert any("down" in command for command in sim.commands)
     assert any("up" in command for command in sim.commands)
