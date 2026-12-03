@@ -19,5 +19,8 @@ base=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 /usr/bin/systemctl enable picarousel-hotspot-recover.service
 /usr/libexec/picarousel-hotspot install "$1"
 /usr/bin/systemctl enable --now picarousel-hotspot.socket picarousel-hotspot-watch.timer
+if /usr/bin/systemctl is-active --quiet picarousel.service; then
+    /usr/bin/systemctl try-restart picarousel.service
+fi
 echo "Point d’accès prêt sur http://192.168.4.1/."
 echo "Identifiants Wi-Fi : sudo /usr/libexec/picarousel-hotspot credentials"

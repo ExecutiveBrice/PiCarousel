@@ -38,15 +38,16 @@ def run(*command: str, timeout: int = 8) -> str:
 
 
 def atomic_write(path: Path, text: str) -> None:
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as handle:
-        temporary = Path(handle.name)
-        try:
+    handle = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", newline="\n", delete=False)
+    temporary = Path(handle.name)
+    try:
+        with handle:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-            os.replace(temporary, path)
-        finally:
-            temporary.unlink(missing_ok=True)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
     sync_directory(path.parent)
 
 
@@ -107,6 +108,7 @@ psk-flags=0
 [ipv4]
 method=shared
 address1={ADDRESS}
+may-fail=false
 never-default=true
 
 [ipv6]
@@ -148,13 +150,33 @@ class Hotspot:
 
     def activate(self, config: dict) -> None:
         atomic_write(self.profile, keyfile(config))
+        self.bring_up(config)
+
+    def bring_up(self, config: dict) -> None:
+        interface = config["interface"]
+        identifier = config["uuid"]
         run(NMCLI, "connection", "load", str(self.profile))
-        if self.active_uuid(config["interface"]) == config["uuid"]:
-            run(NMCLI, "--wait", "5", "connection", "down", "uuid", config["uuid"])
-        run(NMCLI, "--wait", "20", "connection", "up", "uuid", config["uuid"],
-            "ifname", config["interface"], timeout=24)
+        if self.active_uuid(interface) == identifier:
+            run(NMCLI, "--wait", "5", "connection", "down", "uuid", identifier)
+        try:
+            run(NMCLI, "--wait", "20", "connection", "up", "uuid", identifier,
+                "ifname", interface, timeout=24)
+        except HotspotError as error:
+            raise HotspotError(
+                f"Activation du point d’accès sur {interface} en échec. Consultez le journal NetworkManager."
+            ) from error
         if not self.online(config):
             raise HotspotError("Le point d’accès n’a pas obtenu l’adresse attendue.")
+
+    def reconcile(self, config: dict) -> None:
+        try:
+            current = self.profile.read_bytes()
+        except FileNotFoundError:
+            current = b""
+        if current != keyfile(config).encode("utf-8"):
+            self.activate(config)
+        elif not self.online(config):
+            self.bring_up(config)
 
     def restore(self, trial: dict) -> None:
         before = load(self.active)
@@ -205,8 +227,8 @@ class Hotspot:
                 raise HotspotError("Le point d’accès est déjà associé à une autre interface.")
             if existing["password"] == LEGACY_DEFAULT_PASSWORD:
                 self.rotate_password(existing)
-            elif not self.online(existing):
-                self.activate(existing)
+            else:
+                self.reconcile(existing)
             return
         if self.profile.exists():
             raise HotspotError("Le fichier NetworkManager réservé à PiCarousel existe déjà.")
@@ -228,21 +250,24 @@ class Hotspot:
             raise HotspotError("Le point d’accès doit d’abord être installé sur le Raspberry Pi.")
         self.rotate_password(existing)
 
+    def repair(self) -> None:
+        self.recover()
+        existing = load(self.active)
+        if not existing:
+            raise HotspotError("Le point d’accès doit d’abord être installé sur le Raspberry Pi.")
+        self.activate(existing)
+
     def ensure(self) -> None:
         trial = load(self.trial)
         if trial:
-            if trial_expired(trial):
+            # Une installation ou un reset interrompu n’a ni identifiant ni minuterie.
+            if not trial.get("id") or trial_expired(trial):
                 self.restore(trial)
-            return
-        profile = load(self.active)
-        if profile and not self.online(profile):
-            if not self.profile.is_file():
-                self.activate(profile)
             else:
-                run(NMCLI, "--wait", "20", "connection", "up", "uuid", profile["uuid"],
-                    "ifname", profile["interface"], timeout=24)
-                if not self.online(profile):
-                    raise HotspotError("Le hotspot n’a pas repris son adresse locale.")
+                return
+        profile = load(self.active)
+        if profile:
+            self.reconcile(profile)
 
     def uninstall(self) -> None:
         self.recover()
@@ -391,6 +416,8 @@ def main(argv: list[str]) -> int:
                 hotspot.recover()
             elif argv == ["ensure"]:
                 hotspot.ensure()
+            elif argv == ["repair"]:
+                hotspot.repair()
             elif argv == ["uninstall"]:
                 hotspot.uninstall()
             elif argv == ["credentials"]:
@@ -404,7 +431,7 @@ def main(argv: list[str]) -> int:
                     raise HotspotError("Identifiant d’essai Wi-Fi invalide.")
                 (hotspot.apply if argv[0] == "apply" else hotspot.expire)(argv[1])
             else:
-                raise HotspotError("Commande attendue : install INTERFACE, recover, credentials ou reset-password.")
+                raise HotspotError("Commande attendue : install INTERFACE, repair, recover, credentials ou reset-password.")
         if argv == ["reset-password"]:
             run("/usr/bin/systemctl", "try-restart", "picarousel.service", timeout=30)
     except (HotspotError, OSError, ValueError) as error:

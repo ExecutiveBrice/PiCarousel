@@ -43,6 +43,29 @@ def test_installer_checks_kiosk_route_and_fallback_manifest(monkeypatch):
         manage.verify_kiosk()
 
 
+def test_wifi_diagnostic_checks_association_dhcp_and_http_without_reading_secrets(monkeypatch, capsys):
+    commands = []
+
+    def run(*command, **kwargs):
+        commands.append(command)
+        if command[0] == "iw":
+            raise FileNotFoundError
+
+    def request(path, *, base):
+        assert path == "/api/v1/health" and base == "http://192.168.4.1"
+        return b'{"status":"ok"}'
+
+    monkeypatch.setattr(manage, "run", run)
+    monkeypatch.setattr(manage, "request", request)
+    monkeypatch.setattr(manage, "wifi_interface", lambda requested: "wlan1")
+    manage.diagnostic_wifi("")
+    assert ("iw", "dev", "wlan1", "station", "dump") in commands
+    assert ("ss", "-4ulpn", "sport = :67") in commands
+    assert any("NetworkManager.service" in command for command in commands)
+    assert all("--show-secrets" not in command and "credentials" not in command for command in commands)
+    assert 'API via Nginx à 192.168.4.1 : {"status":"ok"}' in capsys.readouterr().out
+
+
 def test_coherent_backup_and_restore_retains_previous_tree(tmp_path):
     original = tmp_path / "picarousel"
     catalog(original)

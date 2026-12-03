@@ -173,4 +173,6 @@ Nommer le fichier selon l'OS et l'architecture cibles. Le joindre à une version
 sudo ./scripts/diagnostic.sh
 ```
 
-Le diagnostic affiche les services, les journaux récents, la session graphique, les interfaces, l’espace disque, l’état de l’API et l’intégrité SQLite. Après redémarrage du Pi, le journal systemd est volatil et de taille bornée. Le profil du kiosque est dans le répertoire d’exécution utilisateur. Nginx reçoit des ACL de traversée limitées et sert les médias de secours en boucle locale. [Procédure d’exploitation et de recette matérielle](ROBUSTESSE.md)
+Le diagnostic affiche les services, les journaux récents, la session graphique, les interfaces, l’espace disque, l’état de l’API et l’intégrité SQLite. Pour une connexion qui reste bloquée, lancer `sudo ./scripts/diagnostic.sh --wifi` sur le Pi juste après un essai du téléphone. La sortie aide à distinguer un échec d’association, d’attribution DHCP ou d’accès à Nginx. [Recette réseau](NETWORK_VALIDATION.md)
+
+Après redémarrage du Pi, le journal systemd est volatil et de taille bornée. Le profil du kiosque est dans le répertoire d’exécution utilisateur. Nginx reçoit des ACL de traversée limitées et sert les médias de secours en boucle locale. [Procédure d’exploitation et de recette matérielle](ROBUSTESSE.md)

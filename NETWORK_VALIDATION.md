@@ -16,17 +16,24 @@ Exécuter ces essais depuis une console HDMI ou série disponible pendant toute 
 2. Lancer un autre essai puis laisser passer le délai de trois minutes. Vérifier le retour du dernier SSID et du dernier mot de passe confirmés. Refaire en redémarrant le Pi pendant l’essai, avant la confirmation.
 3. Vérifier que l’interface refuse un mot de passe invalide sans redémarrage du point d’accès. Sur un Pi de recette, pour contrôler le chemin d’échec d’activation, rendre temporairement l’interface indisponible pendant le délai d’activation puis la rétablir. Vérifier le retour du profil confirmé. La console permet d’annuler immédiatement l’essai au besoin avec `sudo /usr/libexec/picarousel-hotspot recover`.
 4. Brancher Ethernet sur un réseau dont le sous-réseau diffère de `192.168.4.0/24`. Vérifier l’adresse Ethernet et l’accès simultané au hotspot, puis débrancher le câble et vérifier que l’administration reste joignable. Si une liaison Wi-Fi cliente est nécessaire en plus, effectuer l’essai avec une seconde interface.
-5. Vérifier avec `systemctl show -p User picarousel.service` que le service web tourne sous `picarousel`. Vérifier qu’un appel de mutation ou de QR Wi-Fi avec une clé d’intégration reçoit `403` et qu’une réponse d’état ne contient aucune clé Wi-Fi.
+5. Vérifier avec `systemctl show -p User picarousel.service` que le service web tourne sous `picarousel`. Vérifier qu'une réponse d'état ne contient aucune clé Wi-Fi.
 6. Après avoir confirmé un SSID et un mot de passe personnalisés, lancer `sudo /usr/libexec/picarousel-hotspot reset-password` depuis la console. Vérifier que le SSID est conservé et que la nouvelle image QR permet de rejoindre le réseau. Vérifier sa position et sa durée dans la playlist. Depuis un appareil connecté au hotspot, vérifier que la playlist publique exclut cette image et que sa miniature apparaît dans la médiathèque.
 
 ## Diagnostic local
 
+Lancer cette commande depuis la console du Pi juste après une tentative de connexion depuis le téléphone.
+
 ```sh
-nmcli device status
-nmcli -f NAME,TYPE,DEVICE connection show --active
-ip -4 address show dev wlan0
-systemctl status picarousel-hotspot.socket picarousel-hotspot-recover.service
-journalctl -b -u 'picarousel-hotspot*' -u NetworkManager
+sudo sh scripts/diagnostic.sh --wifi
 ```
 
-L’interface reste accessible à l’adresse IP locale sans portail captif. Le test du portail de connexion automatique des téléphones est hors de cette recette.
+Ajouter le nom de l'interface après `--wifi` pour la choisir explicitement. Les mesures d'association et de canal sont disponibles si `iw` est installé.
+
+| Étape | Observation attendue |
+| --- | --- |
+| Radio | Wi-Fi activé, interface en mode `AP` et profil `PiCarousel-hotspot` actif sur `192.168.4.1/24`. |
+| Association | Le téléphone apparaît parmi les stations associées, ou la tentative est visible dans les journaux. Oublier le réseau enregistré et ressaisir les identifiants vus sur la console pour tester sans QR. |
+| DHCP | `dnsmasq` écoute en UDP sur le port 67, le téléphone obtient une adresse `192.168.4.x` et les journaux peuvent montrer un `DHCPACK`. Les voisins IPv4 sont une indication complémentaire après du trafic. |
+| HTTP | La sonde locale reçoit l'état de santé via Nginx. Depuis le téléphone, ouvrir `http://192.168.4.1/` et accepter de conserver la connexion Wi-Fi si le téléphone indique l'absence d'Internet. |
+
+Pour réappliquer le profil confirmé après mise à jour, lancer `sudo /usr/libexec/picarousel-hotspot repair` depuis la console. L'opération annule un éventuel essai en cours et déconnecte brièvement les clients Wi-Fi. Après la reconnexion, vérifier que les identifiants confirmés fonctionnent encore et que le test HTTP passe.

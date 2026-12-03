@@ -27,6 +27,7 @@ class NM:
         self.ap_supported = True
         self.ip_ok = True
         self.fail_schedule = False
+        self.require_loaded = False
 
     def execute(self, *args, timeout=8):
         self.commands.append(args)
@@ -60,7 +61,10 @@ class NM:
             if self.remaining_failures:
                 self.remaining_failures -= 1
                 raise helper.HotspotError("Activation refusée.")
-            self.active = args[args.index("uuid") + 1]
+            identifier = args[args.index("uuid") + 1]
+            if self.require_loaded and self.managed != identifier:
+                raise helper.HotspotError("Profil absent de NetworkManager.")
+            self.active = identifier
             return ""
         if args[1:3] == ("-g", "UUID"):
             return "\n".join(filter(None, (self.legacy, self.managed, self.eth)))
@@ -89,7 +93,8 @@ def test_install_defaults_random_psk_and_ethernet(network):
     assert not any(password in arg for command in sim.commands for arg in command)
     assert stat.S_IMODE(hotspot.profile.stat().st_mode) == 0o600
     for line in ["mode=ap", "band=bg", "autoconnect=true", "method=shared",
-                 "address1=192.168.4.1/24", "never-default=true", "key-mgmt=wpa-psk", "proto=rsn;", f"psk={password}"]:
+                 "address1=192.168.4.1/24", "may-fail=false", "never-default=true", "key-mgmt=wpa-psk",
+                 "proto=rsn;", f"psk={password}"]:
         assert line in sim.loaded.splitlines()
     hotspot.install("wlan0")
     assert hotspot.status(reveal=True)["password"] == password
@@ -142,7 +147,7 @@ def test_console_reset_restores_existing_password_on_activation_failure(network)
     before = helper.load(hotspot.active)
 
     sim.remaining_failures = 1
-    with pytest.raises(helper.HotspotError, match="Activation refusée"):
+    with pytest.raises(helper.HotspotError, match="Activation du point d’accès sur wlan0 en échec"):
         hotspot.reset_password()
 
     assert helper.load(hotspot.active) == before
@@ -158,7 +163,7 @@ def test_install_refuses_unsupported_wifi_and_restores_legacy_on_failure(network
     assert not hotspot.profile.exists()
     sim.ap_supported = True
     sim.remaining_failures = 1
-    with pytest.raises(helper.HotspotError, match="Activation refusée"):
+    with pytest.raises(helper.HotspotError, match="Activation du point d’accès sur wlan0 en échec"):
         hotspot.install("wlan0")
     assert sim.active == sim.legacy
     assert not hotspot.profile.exists() and not hotspot.trial.exists()
@@ -309,6 +314,8 @@ def test_hotspot_watch_restarts_existing_profile_without_rewriting_file(network)
     hotspot.install("wlan0")
     previous = hotspot.profile.stat().st_mtime_ns
     sim.active = None
+    sim.managed = None
+    sim.require_loaded = True
     hotspot.ensure()
     assert hotspot.status()["active"]
     assert hotspot.profile.stat().st_mtime_ns == previous
@@ -316,3 +323,55 @@ def test_hotspot_watch_restarts_existing_profile_without_rewriting_file(network)
     sim.active = None
     hotspot.ensure()
     assert not hotspot.status()["active"] and trial["phase"] == "queued"
+
+
+@pytest.mark.parametrize("reconcile", ["install", "ensure"])
+def test_reconcile_repairs_an_active_profile_with_stale_credentials(network, reconcile):
+    hotspot, sim = network
+    hotspot.install("wlan0")
+    confirmed = helper.load(hotspot.active)
+    drift = helper.keyfile({**confirmed, "password": "stale-password"})
+    hotspot.profile.write_bytes(drift.encode("utf-8"))
+    sim.loaded = drift
+    assert hotspot.status()["active"]
+
+    if reconcile == "install":
+        hotspot.install("wlan0")
+    else:
+        hotspot.ensure()
+
+    assert hotspot.status()["active"] and helper.load(hotspot.active) == confirmed
+    assert sim.loaded == helper.keyfile(confirmed)
+    sim.commands.clear()
+    hotspot.ensure()
+    assert not any("down" in command or "up" in command for command in sim.commands)
+
+
+def test_watchdog_recovers_an_interrupted_console_reset(network):
+    hotspot, _ = network
+    hotspot.install("wlan0")
+    confirmed = helper.load(hotspot.active)
+    candidate = {**confirmed, "password": "interrupted-reset"}
+    hotspot.record(hotspot.trial, {"candidate": candidate, "previous": None})
+    hotspot.activate(candidate)
+
+    hotspot.ensure()
+
+    assert not hotspot.trial.exists()
+    assert hotspot.status()["phase"] == "rolled_back"
+    assert hotspot.profile.read_bytes() == helper.keyfile(confirmed).encode("utf-8")
+
+
+def test_console_repair_restarts_a_matching_profile_without_changing_credentials(network):
+    hotspot, sim = network
+    hotspot.install("wlan0")
+    confirmed = helper.load(hotspot.active)
+    sim.commands.clear()
+
+    hotspot.repair()
+
+    assert helper.load(hotspot.active) == confirmed
+    assert any("down" in command for command in sim.commands)
+    assert any("up" in command for command in sim.commands)
+    with pytest.raises(helper.HotspotError):
+        hotspot.dispatch({"operation": "repair"})

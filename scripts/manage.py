@@ -392,9 +392,9 @@ def service_active(unit: str) -> bool:
     return run("systemctl", "is-active", "--quiet", unit, check=False).returncode == 0
 
 
-def request(path: str) -> bytes:
-    # Les variables proxy du système ne s’appliquent jamais au loopback.
-    with build_opener(ProxyHandler({})).open(Request("http://127.0.0.1" + path), timeout=3) as response:
+def request(path: str, *, base: str = "http://127.0.0.1") -> bytes:
+    # Les sondes locales passent directement par Nginx.
+    with build_opener(ProxyHandler({})).open(Request(base + path), timeout=3) as response:
         return response.read()
 
 
@@ -738,8 +738,48 @@ def uninstall(purge_data: bool) -> None:
     print("PiCarousel désinstallé. Les sauvegardes sont conservées dans /var/backups/picarousel.")
 
 
+def diagnostic_commands(commands) -> None:
+    for label, command in commands:
+        print(f"\n{label}", flush=True)
+        try:
+            run(*command, check=False, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            print("Commande indisponible.")
+
+
+def diagnostic_wifi(interface: str) -> None:
+    if not interface:
+        try:
+            interface = wifi_interface(None)
+        except (DeploymentError, OSError, subprocess.SubprocessError):
+            interface = "wlan0"
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,15}", interface) or interface.startswith("-"):
+        raise DeploymentError("Nom d'interface Wi-Fi invalide.")
+    print(f"Diagnostic Wi-Fi pour {interface}", flush=True)
+    diagnostic_commands((
+        ("Radio Wi-Fi", ("nmcli", "radio", "wifi")),
+        ("Blocages matériels et logiciels", ("rfkill", "list", "wifi")),
+        ("Pays et canaux autorisés", ("iw", "reg", "get")),
+        ("Interface Wi-Fi et profil actif", ("nmcli", "-f", "GENERAL,WIFI-PROPERTIES,IP4",
+                                          "device", "show", interface)),
+        ("Mode et canal radio", ("iw", "dev", interface, "info")),
+        ("Appareils associés", ("iw", "dev", interface, "station", "dump")),
+        ("Serveurs DHCP IPv4 à l’écoute", ("ss", "-4ulpn", "sport = :67")),
+        ("Voisins IPv4 connus", ("ip", "-4", "neigh", "show", "dev", interface)),
+        ("Journaux Wi-Fi et DHCP des cinq dernières minutes", (
+            "journalctl", "-b", "--no-pager", "--since=-5min", "-n", "150", "-u", "NetworkManager.service",
+            "-u", "wpa_supplicant.service", "-u", "iwd.service", "-u", "picarousel-hotspot-*.service",
+        )),
+    ))
+    try:
+        health_response = request("/api/v1/health", base="http://192.168.4.1")
+        print(f"\nAPI via Nginx à 192.168.4.1 : {health_response.decode()}")
+    except (OSError, ValueError, DeploymentError):
+        print("\nContrôle de santé de l’API en échec à 192.168.4.1.")
+
+
 def diagnostic() -> None:
-    for label, command in (
+    diagnostic_commands((
         ("Système", ("uname", "-a")),
         ("Architecture", ("dpkg", "--print-architecture")),
         ("Services", ("systemctl", "--no-pager", "status", API, SOCKET, RECOVERY, WATCH, "nginx", "display-manager")),
@@ -749,12 +789,7 @@ def diagnostic() -> None:
         ("Espace disque", ("df", "-h", "/var/lib")),
         ("Configuration Nginx", ("nginx", "-t")),
         ("Journaux PiCarousel", ("journalctl", "--no-pager", "-n", "25", "-u", API, "-u", RECOVERY)),
-    ):
-        print(f"\n{label}", flush=True)
-        try:
-            run(*command, check=False, timeout=10)
-        except (OSError, subprocess.SubprocessError):
-            print("Commande indisponible.")
+    ))
     try:
         health_response = request("/api/v1/health")
         print(f"API via Nginx : {health_response.decode()}")
@@ -793,7 +828,8 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("uninstall").add_argument("--purge-data", action="store_true")
     sub.add_parser("backup").add_argument("destination", type=lambda value: Path(value).absolute(), nargs="?")
     sub.add_parser("restore").add_argument("archive", type=lambda value: Path(value).resolve())
-    sub.add_parser("diagnostic")
+    diagnostic_options = sub.add_parser("diagnostic")
+    diagnostic_options.add_argument("--wifi", nargs="?", const="", metavar="INTERFACE")
     sub.add_parser("prepare-offline").add_argument("destination", type=lambda value: Path(value).resolve())
     return parser
 
@@ -805,7 +841,10 @@ def main() -> int:
         return 1
     try:
         if args.action == "diagnostic":
-            diagnostic()
+            if args.wifi is None:
+                diagnostic()
+            else:
+                diagnostic_wifi(args.wifi)
             return 0
         locks = Path("/run/picarousel-deploy")
         root_directory(locks, 0o700)
