@@ -13,6 +13,10 @@
     <header class="topbar">
         <a class="brand" href="/" aria-label="PiCarousel"><span class="brand-mark" aria-hidden="true"></span>PiCarousel</a>
         <div class="top-actions">
+            <button type="button" id="update-notice" aria-controls="update-form" hidden>
+                <span aria-hidden="true">↑</span><span id="update-notice-label" class="sr-only"></span>
+            </button>
+            <span id="update-announcement" class="sr-only" role="status"></span>
             <label class="sr-only" for="theme">Thème</label>
             <select id="theme"><option value="auto">Système</option><option value="light">Clair</option><option value="dark">Sombre</option></select>
         </div>
@@ -155,7 +159,8 @@
                             <button>Régler l’heure manuellement</button>
                         </form>
                         <form id="update-form" class="panel form-panel" aria-labelledby="update-heading">
-                            <h2 id="update-heading">Mise à jour de PiCarousel</h2>
+                            <h2 id="update-heading" tabindex="-1">Mise à jour de PiCarousel</h2>
+                            <p id="update-recommendation" hidden></p>
                             <p class="muted">Téléchargez le paquet signé sur votre téléphone quand il a Internet. Connectez-vous ensuite au Wi-Fi du Pi et sélectionnez le fichier téléchargé.</p>
                             <a href="https://github.com/ExecutiveBrice/PiCarousel/releases" target="_blank" rel="noopener noreferrer">Versions sur GitHub</a>
                             <label for="update-file">Paquet PiCarousel (.picarousel-update)</label>

@@ -205,6 +205,12 @@ class ClockStatus(BaseModel):
     trusted: bool
 
 
+class ReleaseStatus(BaseModel):
+    installed_version: str
+    latest_version: str | None = None
+    update_available: bool = False
+
+
 class UpdateStatus(BaseModel):
     phase: Literal["unavailable", "unconfigured", "idle", "verifying", "installing", "rebooting", "updated", "current", "failed"]
     package_digest: str | None = None

@@ -29,6 +29,7 @@
 - [x] Contrôles du kiosque, état confirmé, volume et écran noir.
 - [x] Valeurs d’affichage par défaut et réglages système sur Pi configuré.
 - [x] Transfert d'un paquet signé depuis le téléphone, installation hors ligne et redémarrage depuis les paramètres.
+- [x] Pictogramme de mise à jour à l’ouverture quand le Raspberry Pi détecte une version stable plus récente sur GitHub.
 - [ ] Recette de l’administration dans les navigateurs mobiles du parc et validation du changement de hotspot sur Raspberry Pi.
 
 ## Réseau autonome
@@ -48,7 +49,7 @@
 ## 1.0 · Validation terrain
 
 - [x] Audit indépendant du code, régressions de sécurité, Swagger hors ligne et workflow GitHub Actions.
-- [x] Vérifier l’archive de déploiement arm64 et automatiser sa publication sur les tags de version après les tests et l’audit.
+- [x] Vérifier l’archive de déploiement arm64 et automatiser la création du tag et la publication à partir d’un commit de release sur `main`, après les tests et l’audit.
 - [ ] Valider la publication GitHub Actions sur le dépôt cible.
 
 - [ ] Exécuter la recette de `SPECIFICATIONS.md` sur Pi 3 B+, 4 et 5.

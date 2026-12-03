@@ -2,12 +2,16 @@
 
 import os
 import re
+from io import BytesIO
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from picarousel import releases
 
-def test_chromium_renders_the_local_pages_without_external_requests(client):
+
+def test_chromium_renders_the_local_pages_without_external_requests(client, monkeypatch):
+    monkeypatch.setattr(releases, "urlopen", lambda *args, **kwargs: BytesIO(b'{"tag_name":"v9999.0.0"}'))
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(
             executable_path=os.environ.get("PICAROUSEL_BROWSER_BINARY"),
@@ -48,7 +52,9 @@ def test_chromium_renders_the_local_pages_without_external_requests(client):
                 expect(locator).to_be_visible(timeout=10000)
                 if path == "/":
                     expect(page.get_by_text("En attente", exact=True).first).to_be_visible()
-                    page.get_by_role("button", name="Paramètres").click()
+                    page.get_by_role("button", name=re.compile(r"PiCarousel 9999\.0\.0 est disponible")).click()
+                    expect(page.get_by_role("heading", name="Mise à jour de PiCarousel")).to_be_focused()
+                    expect(page.locator("#update-recommendation")).to_contain_text("9999.0.0")
                     expect(page.get_by_role("heading", name="Date et heure du Pi")).to_be_visible()
                     expect(page.locator("#clock-info")).not_to_be_empty()
                 assert page.evaluate("""async () => {

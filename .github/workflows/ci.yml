@@ -78,6 +78,8 @@ jobs:
     name: Vérifier l’archive de déploiement
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.archive.outputs.tag }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -86,6 +88,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Construire l’archive à partir du commit
+        id: archive
         shell: bash
         run: |
           version=$(python -c 'from runpy import run_path; print(run_path("src/picarousel/__init__.py")["__version__"])')
@@ -93,9 +96,14 @@ jobs:
             echo "::error::Version PiCarousel invalide : $version"
             exit 1
           fi
-          if [[ "$GITHUB_REF_TYPE" == tag && "${GITHUB_REF_NAME#v}" != "$version" ]]; then
-            echo "::error::Le tag $GITHUB_REF_NAME doit correspondre à la version PiCarousel $version."
-            exit 1
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            subject=$(git log -1 --format=%s HEAD)
+            if [[ "$subject" == "release/$version" ]]; then
+              echo "tag=v$version" >> "$GITHUB_OUTPUT"
+            elif [[ "$subject" == release/* ]]; then
+              echo "::error::Le titre du commit de publication doit être release/$version."
+              exit 1
+            fi
           fi
           package="PiCarousel-$version-raspberry-pi-arm64"
           mkdir "$RUNNER_TEMP/release"
@@ -131,7 +139,7 @@ jobs:
           assert web.joinpath("assets", "swagger", "swagger-ui-bundle.js").is_file()
           PY
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: steps.archive.outputs.tag != ''
         with:
           name: picarousel-release
           path: |
@@ -142,14 +150,14 @@ jobs:
 
   release:
     name: Publier la release GitHub
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: needs.package.outputs.tag != ''
     needs: [tests, dependencies, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     concurrency:
-      group: release-${{ github.ref }}
+      group: release-${{ needs.package.outputs.tag }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
@@ -159,22 +167,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.package.outputs.tag }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           archive="PiCarousel-${tag#v}-raspberry-pi-arm64.tar.gz"
           sha256sum --strict --check SHA256SUMS
-          if existing=$(gh release view "$tag" --json isDraft,assets); then
-            if jq -e '.isDraft' <<< "$existing" >/dev/null; then
-              gh release upload "$tag" "$archive" SHA256SUMS --clobber
-              gh release edit "$tag" --verify-tag --draft=false
-            else
-              jq -e --arg archive "$archive" \
-                '[.assets[].name] | index($archive) != null and index("SHA256SUMS") != null' \
-                <<< "$existing" >/dev/null || {
-                  echo "::error::La release $tag est déjà publiée et ses livrables sont incomplets."
-                  exit 1
-                }
-            fi
+          existing=$(gh release view "$tag" --json isDraft,assets) || existing=''
+          if [[ -n "$existing" ]] && jq -e '.isDraft == false' <<< "$existing" >/dev/null; then
+            jq -e --arg archive "$archive" \
+              '[.assets[].name] | index($archive) != null and index("SHA256SUMS") != null' \
+              <<< "$existing" >/dev/null || {
+                echo "::error::La release $tag est déjà publiée et ses livrables sont incomplets."
+                exit 1
+              }
+            echo "La release $tag existe déjà. Augmentez la version de PiCarousel pour publier les changements suivants." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          ref="refs/tags/$tag"
+          existing_ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" |
+            jq -r --arg ref "$ref" '.[] | select(.ref == $ref) | .ref')
+          if [[ -z "$existing_ref" ]]; then
+            gh api "repos/$GH_REPO/git/refs" --method POST -f ref="$ref" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          tagged_commit=$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)
+          if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Le tag $tag pointe vers $tagged_commit et le commit testé est $GITHUB_SHA."
+            exit 1
+          fi
+
+          if [[ -n "$existing" ]]; then
+            gh release upload "$tag" "$archive" SHA256SUMS --clobber
+            gh release edit "$tag" --verify-tag --draft=false
           else
             gh release create "$tag" "$archive" SHA256SUMS --verify-tag --generate-notes \
               --title "PiCarousel ${tag#v}" \

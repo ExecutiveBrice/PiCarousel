@@ -1,12 +1,41 @@
 import json
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import image_bytes
+from picarousel import releases
 from picarousel.administration import BOOT_ID, UPDATE_PUBLIC_KEY, UPDATE_STATUS, LocalSystem
 from picarousel.app import create_app
 from picarousel.config import UPDATE_INBOX, Settings
+
+
+@pytest.mark.parametrize(("body", "latest", "available"), [
+    (b'{"tag_name":"v1.10.0"}', "1.10.0", True),
+    (b'{"tag_name":"1.9.0"}', "1.9.0", False),
+    (b'{"tag_name":"v1.8.9"}', "1.8.9", False),
+    (b'{"tag_name":"v2.0.0-rc.1"}', None, False),
+    (b"invalid JSON", None, False),
+    (None, None, False),
+])
+def test_available_update_compares_github_release_without_network(client, monkeypatch, body, latest, available):
+    def open_release(request, *, timeout):
+        assert request.full_url == "https://api.github.com/repos/ExecutiveBrice/PiCarousel/releases/latest"
+        assert timeout == 3
+        if body is None:
+            raise TimeoutError
+        return BytesIO(body)
+
+    monkeypatch.setattr(releases, "__version__", "1.9.0")
+    monkeypatch.setattr(releases, "urlopen", open_release)
+    response = client.get("/api/v1/system/update/available")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "installed_version": "1.9.0", "latest_version": latest, "update_available": available,
+    }
 
 
 def test_settings_update_default_and_output_expires(client, monkeypatch):

@@ -79,6 +79,7 @@ form > button, .form-panel form > button { justify-self: start; }
 .top-actions, .actions, .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .top-actions { justify-content: end; }
 .top-actions select { width: auto; }
+#update-notice { width: 44px; padding: 0; font-size: 1.4rem; }
 .workspace { max-width: 100rem; margin-inline: auto; }
 .tabs { display: flex; overflow: auto; gap: .26rem; padding: .45rem .75rem; background: var(--surface); border-bottom: 1px solid var(--line); }
 .tabs button { flex: none; color: var(--muted); background: transparent; padding-inline: .65rem; }

@@ -727,6 +727,26 @@ function renderClock(clock) {
     $("system-clock").value = localTime(clock.datetime);
 }
 
+async function checkForUpdate() {
+    try {
+        const release = await api("/system/update/available");
+        if (release.update_available) {
+            const label = `PiCarousel ${release.latest_version} est disponible. Mettez à jour le Raspberry Pi.`;
+            text("update-notice-label", label);
+            text("update-announcement", label);
+            text("update-recommendation", `${label} Version installée : ${release.installed_version}.`);
+            $("update-notice").title = label;
+            $("update-notice").hidden = false;
+            $("update-recommendation").hidden = false;
+        }
+    } catch { /* La vérification est facultative hors ligne. */ }
+}
+
+$("update-notice").addEventListener("click", () => {
+    openTab("settings").catch(onError);
+    $("update-heading").focus();
+});
+
 function renderUpdate(status) {
     const messages = {
         unavailable: "Disponible sur le Raspberry Pi après installation du service de mise à jour.",
@@ -923,4 +943,7 @@ for (const kind of ["wifi", "admin"]) {
 
 $("hide-hotspot-qr").addEventListener("click", hideHotspotQR);
 
-document.addEventListener("DOMContentLoaded", () => openTab("dashboard").catch(onError));
+document.addEventListener("DOMContentLoaded", () => {
+    openTab("dashboard").catch(onError);
+    checkForUpdate();
+});

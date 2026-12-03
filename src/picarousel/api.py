@@ -23,10 +23,11 @@ from picarousel.errors import DomainError
 from picarousel.media import MediaLibrary, Upload
 from picarousel.models import (
     ApiError, ClockInput, ClockStatus, Command, DeletedMedia, DiskUsage, DisplaySettings, Health, KioskAdvance, MediaDetails, OutputInput, PlayerState,
-    PlaylistDetails, PlaylistInput, PlaylistSummary, PriorityInput, PublicPlaylist, ScreenReport, ScreenStatus, SystemDiagnostic,
+    PlaylistDetails, PlaylistInput, PlaylistSummary, PriorityInput, PublicPlaylist, ReleaseStatus, ScreenReport, ScreenStatus, SystemDiagnostic,
     UpdateStatus,
 )
 from picarousel.playback import media_item
+from picarousel.releases import check_release
 from picarousel.resilience import EARLIEST, LATEST, temperature
 
 
@@ -363,6 +364,12 @@ async def player_output(request: Request, output: OutputInput) -> PlayerState:
 def system_status(request: Request) -> SystemStatus:
     """Mesure l’état local du Raspberry Pi."""
     return request.app.state.system.status()
+
+
+@admin.get("/system/update/available", tags=["Système"])
+def available_update() -> ReleaseStatus:
+    """Compare la version installée à la dernière version stable publiée sur GitHub."""
+    return check_release()
 
 
 @admin.get("/system/update", tags=["Système"])

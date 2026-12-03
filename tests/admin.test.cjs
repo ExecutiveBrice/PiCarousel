@@ -57,10 +57,29 @@ test("l’API répond sans clé et conserve le détail des erreurs", async () =>
 
 test("le tableau de bord se charge automatiquement", () => {
     const h = harness();
-    h.run('openTab = (name) => { opened = name; return Promise.resolve(); }; var opened;');
+    h.run(`
+        var opened;
+        var checks = 0;
+        openTab = (name) => { opened = name; return Promise.resolve(); };
+        checkForUpdate = () => { checks += 1; };
+    `);
     h.listeners.get("DOMContentLoaded")();
     assert.equal(h.run("opened"), "dashboard");
+    assert.equal(h.run("checks"), 1);
     assert.doesNotMatch(html, /id="(?:login-form|logout|keys-form)"/);
+});
+
+test("le pictogramme reste masqué si la version est à jour ou si GitHub est inaccessible", async () => {
+    const h = harness();
+    const notice = h.run('$("update-notice")');
+    assert.match(html, /id="update-notice"[^>]+hidden/);
+    notice.hidden = true;
+    h.context.fetch = async () => ({ok: true, json: async () => ({update_available: false})});
+    await h.run("checkForUpdate()");
+    assert.equal(notice.hidden, true);
+    h.context.fetch = async () => { throw new Error("Hors ligne"); };
+    await h.run("checkForUpdate()");
+    assert.equal(notice.hidden, true);
 });
 
 test("les choix de cadrage modifient seulement l’entrée sélectionnée", () => {

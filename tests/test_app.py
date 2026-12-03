@@ -127,7 +127,8 @@ def test_openapi_documents_rest_contract(client: TestClient):
         "/media/{media_id}/thumbnail", "/playlists", "/playlists/{playlist_id}",
         "/playlists/{playlist_id}/activate", "/player/state", "/player/commands/{command}",
         "/player/priority", "/player/output", "/kiosk/state", "/kiosk/advance", "/kiosk/report",
-        "/system/status", "/system/update", "/settings/display", "/settings/hostname", "/settings/hotspot",
+        "/system/status", "/system/update", "/system/update/available", "/settings/display",
+        "/settings/hostname", "/settings/hotspot",
         "/settings/hotspot/confirm", "/settings/hotspot/qr/{kind}", "/settings/clock", "/settings/diagnostic",
     )}
     media_responses = paths["/api/v1/media/{media_id}"]["get"]["responses"]
