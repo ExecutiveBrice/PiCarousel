@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from picarousel import releases
+from picarousel import __version__, releases
 
 
 def test_chromium_renders_the_local_pages_without_external_requests(client, monkeypatch):
@@ -47,8 +47,12 @@ def test_chromium_renders_the_local_pages_without_external_requests(client, monk
             ]:
                 response = page.goto("http://testserver" + path)
                 assert response.status == 200
-                locator = (page.get_by_text(marker, exact=True).first if marker is not None
-                           else page.get_by_role("heading", name=re.compile(r"PiCarousel 1\.0\.0")))
+                if marker is None:
+                    locator = page.get_by_role(
+                        "heading", name=re.compile(rf"^PiCarousel {re.escape(__version__)}(?:\s|$)"), level=1
+                    )
+                else:
+                    locator = page.get_by_text(marker, exact=True).first
                 expect(locator).to_be_visible(timeout=10000)
                 if path == "/":
                     expect(page.get_by_text("En attente", exact=True).first).to_be_visible()
