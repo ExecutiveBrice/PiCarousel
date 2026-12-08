@@ -101,6 +101,41 @@ def test_install_defaults_random_psk_and_ethernet(network):
     assert not any(sim.eth in command or "eth0" in command for command in sim.commands)
 
 
+@pytest.mark.parametrize("recovery", ["uplink-stop", "boot", "deadline", "association_failure"])
+def test_temporary_internet_preserves_confirmed_hotspot(network, recovery):
+    hotspot, sim = network
+    hotspot.install("wlan0")
+    confirmed = hotspot.active.read_bytes()
+    hotspot.configure_uplink("Box", "secret\\ internet")
+    assert stat.S_IMODE(hotspot.uplink_credentials.stat().st_mode) == 0o600
+
+    if recovery == "association_failure":
+        sim.remaining_failures = 1
+        with pytest.raises(helper.HotspotError):
+            hotspot.start_uplink()
+        hotspot.stop_uplink()
+    else:
+        hotspot.start_uplink()
+        assert stat.S_IMODE(hotspot.uplink_profile.stat().st_mode) == 0o600
+        assert "autoconnect=false" in hotspot.uplink_profile.read_text()
+        hotspot.ensure()
+        assert not hotspot.status()["active"]
+        if recovery == "deadline":
+            session = helper.load(hotspot.uplink)
+            hotspot.record(hotspot.uplink, {**session, "monotonic_deadline": 0})
+            hotspot.ensure()
+        elif recovery == "boot":
+            hotspot.recover()
+        else:
+            hotspot.stop_uplink()
+
+    assert hotspot.status()["active"]
+    assert hotspot.active.read_bytes() == confirmed
+    assert not hotspot.uplink.exists()
+    assert not hotspot.uplink_profile.exists()
+    assert not any("secret" in arg for command in sim.commands for arg in command)
+
+
 def test_install_replaces_the_legacy_default_password_once(network):
     hotspot, _ = network
     hotspot.install("wlan0")

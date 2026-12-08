@@ -158,15 +158,23 @@
                             <input id="system-clock" type="datetime-local" step="1" required>
                             <button>Régler l’heure manuellement</button>
                         </form>
-                        <form id="update-form" class="panel form-panel" aria-labelledby="update-heading">
+                        <form id="update-online-form" class="panel form-panel" aria-labelledby="update-heading">
                             <h2 id="update-heading" tabindex="-1">Mise à jour de PiCarousel</h2>
                             <p id="update-recommendation" hidden></p>
-                            <p class="muted">Téléchargez le paquet signé sur votre téléphone quand il a Internet. Connectez-vous ensuite au Wi-Fi du Pi et sélectionnez le fichier téléchargé.</p>
+                            <p class="muted">Si le Pi a besoin de ce Wi-Fi pour accéder à Internet, le hotspot sera coupé pendant le téléchargement. Laissez les deux champs vides pour réutiliser le réseau enregistré.</p>
+                            <label for="update-wifi-ssid">Nom du Wi-Fi Internet</label>
+                            <input id="update-wifi-ssid" maxlength="32" autocomplete="off">
+                            <label for="update-wifi-password">Mot de passe du Wi-Fi Internet</label>
+                            <input type="password" id="update-wifi-password" minlength="8" maxlength="63" autocomplete="off">
+                            <button id="update-online-start" disabled>Rechercher et installer</button>
+                            <p id="update-info" class="muted" role="status"></p>
+                        </form>
+                        <form id="update-form" class="panel form-panel" aria-labelledby="update-offline-heading">
+                            <h2 id="update-offline-heading">Installer depuis un fichier</h2>
                             <a href="https://github.com/ExecutiveBrice/PiCarousel/releases" target="_blank" rel="noopener noreferrer">Versions sur GitHub</a>
                             <label for="update-file">Paquet PiCarousel (.picarousel-update)</label>
                             <input type="file" id="update-file" required>
                             <button id="update-start" disabled>Envoyer, installer et redémarrer</button>
-                            <p id="update-info" class="muted" role="status"></p>
                         </form>
                     </div>
                 </section>

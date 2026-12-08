@@ -203,5 +203,5 @@ jobs:
           else
             gh release create "$tag" "$archive" SHA256SUMS --verify-tag --generate-notes \
               --title "PiCarousel ${tag#v}" \
-              --notes "Archive pour Raspberry Pi OS Bookworm ou supérieur en 64 bits. Vérifiez SHA256SUMS, extrayez l’archive puis suivez INSTALLATION.md. Le provisionnement télécharge les dépendances APT et Python."
+              --notes "Archive pour Raspberry Pi OS Bookworm ou supérieur en 64 bits. Vérifiez SHA256SUMS, extrayez l’archive puis suivez INSTALLATION.md. Le provisionnement télécharge les dépendances APT et Python. Pour la mise à jour depuis les paramètres, la release doit aussi contenir le paquet autonome signé correspondant au Pi."
           fi

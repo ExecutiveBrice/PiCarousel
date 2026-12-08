@@ -1,6 +1,7 @@
 polkit.addRule(function(action, subject) {
     if (subject.user === "picarousel" && action.id === "org.freedesktop.systemd1.manage-units" &&
-        action.lookup("unit") === "picarousel-update.service" && action.lookup("verb") === "start") {
+        ["picarousel-update.service", "picarousel-update-online.service"].indexOf(action.lookup("unit")) >= 0 &&
+        action.lookup("verb") === "start") {
         return polkit.Result.YES;
     }
     if (subject.user === "picarousel" && action.id === "org.freedesktop.hostname1.set-static-hostname") {

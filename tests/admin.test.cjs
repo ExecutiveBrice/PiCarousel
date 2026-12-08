@@ -13,7 +13,12 @@ function harness() {
     const elements = new Map();
     const storage = new Map();
     const listeners = new Map();
-    const stub = () => ({textContent: "", addEventListener() {}});
+    const stub = () => ({
+        textContent: "",
+        classList: {toggle() {}},
+        handlers: {},
+        addEventListener(type, handler) { this.handlers[type] = handler; },
+    });
     const runtime = vm.createContext({
         AbortController, DOMException, setTimeout, clearTimeout,
         localStorage: {getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value)},
@@ -135,6 +140,29 @@ test("le fichier sélectionné est envoyé directement au Pi", async () => {
     };
     const result = await h.run('api("/system/update", {method: "POST", file: packageFile})');
     assert.equal(result.phase, "verifying");
+});
+
+test("le bouton GitHub envoie le Wi-Fi et bloque les deux opérations pendant le téléchargement", async () => {
+    const h = harness();
+    h.context.window = {confirm: () => true};
+    h.context.fetch = async (url, options) => {
+        assert.equal(url, "/api/v1/system/update/online");
+        assert.equal(options.method, "POST");
+        assert.deepEqual(JSON.parse(options.body), {ssid: "Box maison", password: "mot de passe"});
+        return {ok: true, status: 202, json: async () => ({phase: "checking"})};
+    };
+    await h.run(`
+        $("update-wifi-ssid").value = "Box maison";
+        $("update-wifi-password").value = "mot de passe";
+        $("update-online-form").handlers.submit({preventDefault() {}});
+    `);
+    assert.equal(h.run('$("update-wifi-password").value'), "");
+    h.run('renderUpdate({phase: "downloading"})');
+    assert.equal(h.run('$("update-online-start").disabled'), true);
+    assert.equal(h.run('$("update-start").disabled'), true);
+    h.run('renderUpdate({phase: "failed", error: "network"})');
+    assert.equal(h.run('$("update-online-start").disabled'), false);
+    assert.match(h.run('$("update-info").textContent'), /Wi-Fi Internet/);
 });
 
 test("l’aperçu du QR Wi-Fi utilise directement la miniature", () => {

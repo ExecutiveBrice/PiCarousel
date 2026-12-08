@@ -751,7 +751,9 @@ function renderUpdate(status) {
     const messages = {
         unavailable: "Disponible sur le Raspberry Pi après installation du service de mise à jour.",
         unconfigured: "Configurez la clé publique des paquets sur le Raspberry Pi.",
-        idle: "Prêt à recevoir un paquet signé.",
+        idle: "Prêt à rechercher une mise à jour ou à recevoir un paquet signé.",
+        checking: "Recherche d’une version stable sur GitHub…",
+        downloading: "Téléchargement du paquet signé…",
         verifying: "Vérification du paquet reçu…",
         installing: "Sauvegarde et installation de la nouvelle version…",
         rebooting: "Le Raspberry Pi redémarre. Reconnectez-vous à son Wi-Fi si nécessaire.",
@@ -759,16 +761,25 @@ function renderUpdate(status) {
         current: "PiCarousel est déjà à jour.",
     };
     const failures = {
+        network: "GitHub est inaccessible. Vérifiez le Wi-Fi Internet, son mot de passe et l’heure du Raspberry Pi.",
+        release: "Le paquet signé correspondant à ce Raspberry Pi est indisponible sur GitHub.",
+        download: "Téléchargement interrompu. Relancez la recherche.",
+        hotspot: "Le Pi n’a pas pu rétablir son hotspot. La récupération automatique va réessayer.",
         verify: "Paquet refusé. Vérifiez le fichier et sa signature.",
         install: "Échec de l’installation. Consultez le journal de mise à jour sur le Pi.",
-        reboot: "Version installée. Le redémarrage a échoué. Renvoyez le même paquet pour réessayer.",
+        reboot: "Version installée. Relancez la mise à jour pour réessayer le redémarrage.",
         interrupted: "Mise à jour interrompue. Consultez le journal de mise à jour sur le Pi.",
         space: "Espace disque insuffisant pour préparer la mise à jour. Libérez de l’espace sur le Raspberry Pi.",
     };
-    updatePending = ["verifying", "installing", "rebooting"].includes(status.phase);
+    updatePending = ["checking", "downloading", "verifying", "installing", "rebooting"].includes(status.phase);
     const message = messages[status.phase] ?? failures[status.error] ?? "Échec de la mise à jour.";
     text("update-info", message);
-    $("update-start").disabled = updateSending || updatePending || ["unavailable", "unconfigured"].includes(status.phase);
+    setUpdateButtons(updateSending || updatePending || ["unavailable", "unconfigured"].includes(status.phase));
+}
+
+function setUpdateButtons(disabled) {
+    $("update-start").disabled = disabled;
+    $("update-online-start").disabled = disabled;
 }
 
 function scheduleUpdate() {
@@ -787,40 +798,62 @@ async function refreshUpdate() {
         if (!updateSending) renderUpdate(status);
     } catch {
         if (updateSending) return;
-        updatePending = updatePending && Date.now() - updateLastContact < 600000;
+        updatePending = updatePending && Date.now() - updateLastContact < 900000;
         text("update-info", updatePending
             ? "Connexion interrompue. Le suivi reprendra dès que le Raspberry Pi sera joignable."
             : "État de la mise à jour indisponible. Rouvrez les paramètres après reconnexion.");
-        $("update-start").disabled = true;
+        setUpdateButtons(true);
     } finally {
         updateRefreshing = false;
         scheduleUpdate();
     }
 }
 
-$("update-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const file = $("update-file").files[0];
-    if (updateSending || !file) return;
-    if (file.size > 1024 ** 3) {
-        feedback("Le paquet ne peut pas dépasser 1 Gio.", true);
-        return;
-    }
-    if (!window.confirm("Envoyer le paquet et redémarrer le Raspberry Pi après l’installation ? La diffusion sera interrompue.")) return;
+async function submitUpdate(path, options, message) {
     updateSending = true;
-    $("update-start").disabled = true;
+    setUpdateButtons(true);
     feedback();
-    text("update-info", "Envoi du paquet au Raspberry Pi…");
+    text("update-info", message);
     try {
-        renderUpdate(await api("/system/update", {method: "POST", file}));
+        renderUpdate(await api(path, {method: "POST", ...options}));
+        return true;
     } catch (error) {
         onError(error);
         updatePending = true;
+        return false;
     } finally {
         updateSending = false;
         updateLastContact = Date.now();
         scheduleUpdate();
     }
+}
+
+$("update-online-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (updateSending || updatePending) return;
+    const ssid = $("update-wifi-ssid").value.trim();
+    const password = $("update-wifi-password").value;
+    if (Boolean(ssid) !== Boolean(password)) {
+        feedback("Renseignez le nom et le mot de passe du Wi-Fi Internet, ou laissez les deux champs vides.", true);
+        return;
+    }
+    if (!window.confirm("Rechercher et installer la mise à jour ? Le Wi-Fi de PiCarousel peut se couper temporairement et le Pi redémarrera après l’installation.")) return;
+    if (await submitUpdate("/system/update/online", {data: ssid ? {ssid, password} : null}, "Lancement de la recherche…")) {
+        $("update-wifi-password").value = "";
+        $("update-wifi-ssid").value = "";
+    }
+});
+
+$("update-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = $("update-file").files[0];
+    if (updateSending || updatePending || !file) return;
+    if (file.size > 1024 ** 3) {
+        feedback("Le paquet ne peut pas dépasser 1 Gio.", true);
+        return;
+    }
+    if (!window.confirm("Envoyer le paquet et redémarrer le Raspberry Pi après l’installation ? La diffusion sera interrompue.")) return;
+    await submitUpdate("/system/update", {file}, "Envoi du paquet au Raspberry Pi…");
 });
 
 document.addEventListener("visibilitychange", () => {

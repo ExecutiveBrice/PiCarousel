@@ -1,0 +1,12 @@
+[Unit]
+Description=Mise à jour de PiCarousel depuis GitHub
+Wants=NetworkManager.service
+After=NetworkManager.service picarousel-hotspot-recover.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 /opt/picarousel/bin/offline-update.py online
+ExecStopPost=/usr/libexec/picarousel-hotspot uplink-stop
+StateDirectory=picarousel-update
+StateDirectoryMode=0755
+UMask=0022

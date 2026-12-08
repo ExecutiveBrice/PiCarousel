@@ -1,6 +1,7 @@
 import json
 import socket
 import subprocess
+import time
 from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
@@ -9,10 +10,11 @@ from pydantic import BaseModel, SecretStr, StringConstraints, field_validator
 
 from picarousel.config import HOTSPOT_ADDRESS, Settings
 from picarousel.errors import DomainError
-from picarousel.models import InputModel, UpdateStatus
+from picarousel.models import UPDATE_IN_PROGRESS, InputModel, UpdateStatus
 
 
 UPDATE_UNIT = "picarousel-update.service"
+ONLINE_UPDATE_UNIT = "picarousel-update-online.service"
 UPDATE_STATUS = "/var/lib/picarousel-update/status.json"
 UPDATE_PUBLIC_KEY = "/etc/picarousel/update-public.pem"
 BOOT_ID = "/proc/sys/kernel/random/boot_id"
@@ -151,16 +153,16 @@ class LocalSystem:
         if not self.settings.manage_system:
             return UpdateStatus(phase="unavailable")
         try:
-            unit = dict(line.split("=", 1) for line in self.run(
-                "systemctl", "show", "--property=LoadState,ActiveState", UPDATE_UNIT,
-            ).splitlines())
+            output = self.run("systemctl", "show", "--property=LoadState,ActiveState", UPDATE_UNIT, ONLINE_UPDATE_UNIT)
+            units = [dict(line.split("=", 1) for line in block.splitlines()) for block in output.split("\n\n")]
         except (DomainError, ValueError):
             return UpdateStatus(phase="unavailable")
-        if unit.get("LoadState") != "loaded":
+        if not any(unit.get("LoadState") == "loaded" for unit in units):
             return UpdateStatus(phase="unavailable")
         if not read_text(UPDATE_PUBLIC_KEY):
             return UpdateStatus(phase="unconfigured")
-        active = unit.get("ActiveState") in {"activating", "active", "deactivating"}
+        states = {unit.get("ActiveState") for unit in units if unit.get("LoadState") == "loaded"}
+        active = bool(states & {"activating", "active", "deactivating", "reloading"})
         try:
             record = json.loads(read_text(UPDATE_STATUS) or "{}")
             status = UpdateStatus.model_validate({"phase": "idle", **record})
@@ -171,10 +173,13 @@ class LocalSystem:
             boot_id = read_text(BOOT_ID)
             if boot_id and record.get("boot_id") and record["boot_id"] != boot_id:
                 return UpdateStatus(phase="updated", package_digest=status.package_digest)
-        if active and status.phase not in {"verifying", "installing", "rebooting"}:
+            started = record.get("monotonic")
+            if not active and isinstance(started, (int, float)) and time.monotonic() - started > 120:
+                return UpdateStatus(phase="failed", package_digest=status.package_digest, error="reboot")
+        if active and status.phase not in UPDATE_IN_PROGRESS:
             return UpdateStatus(phase="verifying")
-        if not active and (status.phase in {"verifying", "installing"}
-                           or (status.phase == "idle" and unit.get("ActiveState") == "failed")):
+        if not active and (status.phase in UPDATE_IN_PROGRESS - {"rebooting"}
+                           or (status.phase == "idle" and "failed" in states)):
             return UpdateStatus(phase="failed", package_digest=status.package_digest, error="interrupted")
         return status
 
@@ -182,6 +187,15 @@ class LocalSystem:
         self.ensure_management()
         self.run("systemctl", "--no-ask-password", "start", UPDATE_UNIT)
         return UpdateStatus(phase="verifying")
+
+    def start_online_update(self, options: HotspotInput | None) -> UpdateStatus:
+        self.ensure_management()
+        if options is not None:
+            if options.password is None:
+                raise DomainError(400, "Indiquez le mot de passe du Wi-Fi Internet.")
+            self.hotspot_exchange("configure-uplink", ssid=options.ssid, password=options.password.get_secret_value())
+        self.run("systemctl", "--no-ask-password", "start", ONLINE_UPDATE_UNIT)
+        return UpdateStatus(phase="checking")
 
     @staticmethod
     def hotspot_exchange(operation: str, **fields) -> dict:

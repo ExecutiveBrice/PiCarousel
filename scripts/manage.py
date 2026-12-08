@@ -14,6 +14,7 @@ import json
 import os
 import pwd
 import re
+import runpy
 import secrets
 import shlex
 import shutil
@@ -58,7 +59,7 @@ SITE_LINK = Path("/etc/nginx/sites-enabled/picarousel")
 DEFAULT_SITE = Path("/etc/nginx/sites-enabled/default")
 UNITS = ("picarousel.service", "picarousel-hotspot.socket",
          "picarousel-hotspot@.service", "picarousel-hotspot-recover.service",
-         "picarousel-hotspot-watch.service", WATCH, "picarousel-update.service")
+         "picarousel-hotspot-watch.service", WATCH, "picarousel-update.service", "picarousel-update-online.service")
 SYSTEM_UNITS = Path("/etc/systemd/system")
 KIOSK_UNIT = Path("/etc/systemd/user/picarousel-kiosk.service")
 POLKIT = Path("/etc/polkit-1/rules.d/49-picarousel-system.rules")
@@ -256,7 +257,8 @@ def prepare_bundle(destination: Path, target: dict) -> None:
         if path.is_file() and (path.suffix != ".lock" and "partial" not in path.relative_to(destination).parts
                                and path.name != "lock")
     }
-    json_write(destination / "manifest.json", {"platform": target, "sha256": digest})
+    version = runpy.run_path(str(SOURCE / "src/picarousel/__init__.py"))["__version__"]
+    json_write(destination / "manifest.json", {"version": version, "platform": target, "sha256": digest})
     print(f"Paquet prêt : {destination}")
 
 

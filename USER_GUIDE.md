@@ -22,6 +22,8 @@
 
 ## API et maintenance
 
-Sur le téléphone, télécharger le fichier signé `.picarousel-update` pendant qu'Internet est disponible. Rejoindre le Wi-Fi de PiCarousel, puis sélectionner le fichier dans **Paramètres → Mise à jour de PiCarousel** et choisir **Envoyer, installer et redémarrer**. Au retour du Wi-Fi, rouvrir les paramètres pour retrouver le résultat.
+Dans **Paramètres → Mise à jour de PiCarousel**, renseigner au besoin le nom et le mot de passe du Wi-Fi Internet, puis choisir **Rechercher et installer**. Le hotspot peut disparaître pendant le téléchargement. Rejoindre le Wi-Fi de PiCarousel dès son retour et rouvrir les paramètres pour suivre l’installation ou consulter le résultat. Le Pi redémarre après installation.
+
+Si le Pi est hors ligne, télécharger au préalable le fichier signé `.picarousel-update` sur le téléphone. Rejoindre le Wi-Fi de PiCarousel et utiliser **Paramètres → Installer depuis un fichier**.
 
 La [documentation locale](http://192.168.4.1/docs) décrit les commandes. [Swagger UI](http://192.168.4.1/swagger) permet d’essayer l’API sans Internet. Les commandes de sauvegarde, restauration et diagnostic sont décrites dans le [guide d’installation](INSTALLATION.md).

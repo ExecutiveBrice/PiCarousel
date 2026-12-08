@@ -24,7 +24,7 @@ from picarousel.media import MediaLibrary, Upload
 from picarousel.models import (
     ApiError, ClockInput, ClockStatus, Command, DeletedMedia, DiskUsage, DisplaySettings, Health, KioskAdvance, MediaDetails, OutputInput, PlayerState,
     PlaylistDetails, PlaylistInput, PlaylistSummary, PriorityInput, PublicPlaylist, ReleaseStatus, ScreenReport, ScreenStatus, SystemDiagnostic,
-    UpdateStatus,
+    UPDATE_IN_PROGRESS, UpdateStatus,
 )
 from picarousel.playback import media_item
 from picarousel.releases import check_release
@@ -378,6 +378,26 @@ def update_status(request: Request) -> UpdateStatus:
     return request.app.state.system.update_status()
 
 
+def require_update_ready(system) -> None:
+    status = system.update_status()
+    if status.phase in UPDATE_IN_PROGRESS:
+        raise DomainError(409, "Une mise à jour est déjà en cours.")
+    if status.phase in {"unavailable", "unconfigured"}:
+        raise DomainError(503, "Installez le service et configurez la clé publique sur le Raspberry Pi.")
+
+
+@admin.post("/system/update/online", status_code=202, tags=["Système"], max_body_size=4096,
+            responses=errors(400, 409, 413))
+async def start_online_update(request: Request, options: HotspotInput | None = None) -> UpdateStatus:
+    """Recherche et installe une version stable signée, avec un Wi-Fi Internet de secours facultatif."""
+    state = request.app.state
+    if state.upload_lock.locked():
+        raise DomainError(409, "Un autre transfert est en cours.")
+    async with state.upload_lock:
+        await run_in_threadpool(require_update_ready, state.system)
+        return await run_in_threadpool(state.system.start_online_update, options)
+
+
 @admin.post(
     "/system/update", status_code=202, tags=["Système"], max_body_size=MAX_UPDATE_BYTES,
     responses=errors(400, 408, 409, 413, 415, 507),
@@ -400,11 +420,7 @@ async def start_update(request: Request) -> UpdateStatus:
     if state.upload_lock.locked():
         raise DomainError(409, "Un autre transfert est en cours.")
     async with state.upload_lock:
-        status = await run_in_threadpool(state.system.update_status)
-        if status.phase in {"verifying", "installing", "rebooting"}:
-            raise DomainError(409, "Une mise à jour est déjà en cours.")
-        if status.phase in {"unavailable", "unconfigured"}:
-            raise DomainError(503, "Installez le service et configurez la clé publique sur le Raspberry Pi.")
+        await run_in_threadpool(require_update_ready, state.system)
         await run_in_threadpool(state.library.check_capacity, size * 2)
         directory = state.catalog.data_dir
         inbox = directory / UPDATE_INBOX

@@ -73,7 +73,9 @@ Sur une ancienne installation où Nginx et le hotspot utilisaient `10.42.0.0/24`
 
 Sur un Pi précédemment configuré avec le nom DNS local, redémarrer le Pi après une mise à jour manuelle pour que le hotspot recharge sa configuration. Utiliser ensuite [l'adresse IP du Pi](http://192.168.4.1/), affichée sous le QR de connexion.
 
-Sur le téléphone, télécharger le fichier signé `.picarousel-update` pendant que le téléphone a Internet. Une fois le fichier enregistré, rejoindre le Wi-Fi de PiCarousel, ouvrir **Paramètres → Mise à jour de PiCarousel**, sélectionner le fichier et cliquer sur **Envoyer, installer et redémarrer**. Le Pi vérifie la signature, contrôle la compatibilité du paquet et installe sans accès Internet. Il redémarre après vérification de la nouvelle version. Le transfert est limité à 1 Gio.
+Dans **Paramètres → Mise à jour de PiCarousel**, renseigner si nécessaire le nom et le mot de passe du Wi-Fi Internet (WPA-Personal avec clé partagée), puis cliquer sur **Rechercher et installer**. Le Pi essaie GitHub via sa connexion existante. S’il doit basculer sur le Wi-Fi renseigné, le téléphone perd temporairement l’accès à l’administration. Le Pi télécharge et vérifie le paquet signé de la dernière release stable, puis rétablit le hotspot avant d’installer. Après la reconnexion, rouvrir les paramètres pour retrouver le résultat.
+
+Pour mettre à jour un Pi sans accès Internet, télécharger le fichier signé `.picarousel-update` sur le téléphone. Rejoindre le Wi-Fi de PiCarousel, choisir le paquet dans **Paramètres → Installer depuis un fichier** et cliquer sur **Envoyer, installer et redémarrer**. Les deux méthodes contrôlent la compatibilité du paquet, installent hors ligne et redémarrent le Pi après vérification. La taille maximale du paquet est de 1 Gio.
 
 Prévoir sur le Pi de la place pour le transfert, le paquet décompressé et la sauvegarde des médias.
 
@@ -86,7 +88,7 @@ sudo ./scripts/update.sh
 sudo ./scripts/diagnostic.sh
 ```
 
-Le journal de la mise à jour depuis l'interface est accessible avec `sudo journalctl -u picarousel-update.service`.
+Consulter le journal avec `sudo journalctl -u picarousel-update-online.service -u picarousel-update.service`.
 
 La mise à jour prépare un environnement Python séparé, arrête l’API, sauvegarde le catalogue et les fichiers, puis contrôle la nouvelle version. En cas d’échec, elle rétablit l’environnement, les fichiers de configuration et la sauvegarde des données. Les paquets APT installés par le provisionnement restent en place. Prévoir l’espace nécessaire aux deux environnements Python et à la sauvegarde de tous les médias. La durée d’arrêt dépend de la taille de la sauvegarde.
 
@@ -165,7 +167,15 @@ python3 scripts/offline_update.py sign /mnt/usb/PiCarousel-offline \
     ~/picarousel-update-keys/picarousel-update-private.pem /mnt/usb/PiCarousel-bookworm-arm64.picarousel-update
 ```
 
-Nommer le fichier selon l'OS et l'architecture cibles. Le joindre à une version dans [GitHub Releases](https://github.com/ExecutiveBrice/PiCarousel/releases) ou le transmettre directement au téléphone. Les archives de code source générées par GitHub ne contiennent pas le paquet hors ligne.
+Pour alimenter la mise à jour en ligne, préparer le paquet depuis le commit de la release, sur un Raspberry Pi avec le même système et la même version de Python que les appareils destinataires. Utiliser `sign-release` pour produire le nom attendu par le Pi. Par exemple, pour une installation Debian 12 arm64 avec Python 3.11 et une release `v1.1.4` :
+
+```sh
+package=$(python3 scripts/offline_update.py sign-release /mnt/usb/PiCarousel-offline \
+    ~/picarousel-update-keys/picarousel-update-private.pem /mnt/usb)
+gh release upload v1.1.4 "$package" --repo ExecutiveBrice/PiCarousel
+```
+
+Le nom généré dans cet exemple est `PiCarousel-1.1.4-debian12-arm64-py311.picarousel-update`. Répéter la préparation pour chaque combinaison d’OS et de Python publiée. La publication de l’archive arm64 par GitHub Actions et le dépôt des paquets signés sur la release sont deux opérations. [Versions GitHub](https://github.com/ExecutiveBrice/PiCarousel/releases)
 
 ## Diagnostic
 

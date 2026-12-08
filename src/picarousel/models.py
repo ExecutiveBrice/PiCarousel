@@ -211,10 +211,15 @@ class ReleaseStatus(BaseModel):
     update_available: bool = False
 
 
+UPDATE_IN_PROGRESS = {"checking", "downloading", "verifying", "installing", "rebooting"}
+
+
 class UpdateStatus(BaseModel):
-    phase: Literal["unavailable", "unconfigured", "idle", "verifying", "installing", "rebooting", "updated", "current", "failed"]
+    phase: Literal["unavailable", "unconfigured", "idle", "checking", "downloading",
+                   "verifying", "installing", "rebooting", "updated", "current", "failed"]
     package_digest: str | None = None
-    error: Literal["verify", "install", "reboot", "interrupted", "space"] | None = None
+    error: Literal["network", "release", "download", "hotspot", "verify", "install",
+                   "reboot", "interrupted", "space"] | None = None
 
 
 class SystemDiagnostic(BaseModel):

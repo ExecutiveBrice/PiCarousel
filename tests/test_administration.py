@@ -150,6 +150,45 @@ def test_web_update_uses_fixed_unit_and_reports_reboot(tmp_path, monkeypatch):
         assert client.get(url).json() == {"phase": "updated", "package_digest": digest, "error": None}
 
 
+def test_online_update_shares_busy_state_and_only_sends_secret_to_helper(tmp_path, monkeypatch):
+    active = "inactive"
+    commands = []
+    requests = []
+
+    def run(*command):
+        commands.append(command)
+        if command[1] == "show":
+            return f"LoadState=loaded\nActiveState=inactive\n\nLoadState=loaded\nActiveState={active}"
+        return ""
+
+    def exchange(operation, **fields):
+        requests.append((operation, fields))
+        return {}
+
+    files = {UPDATE_PUBLIC_KEY: "test-key"}
+    monkeypatch.setattr(LocalSystem, "run", staticmethod(run))
+    monkeypatch.setattr(LocalSystem, "hotspot_exchange", staticmethod(exchange))
+    monkeypatch.setattr("picarousel.administration.read_text", lambda path: files.get(path, ""))
+    with TestClient(create_app(Settings(data_dir=tmp_path, manage_system=True))) as client:
+        url = "/api/v1/system/update"
+        requests.clear()
+        options = {"ssid": "Wi-Fi maison", "password": "un mot de passe"}
+        assert client.post(f"{url}/online", json=options, headers={"Origin": "https://ailleurs.test"}).status_code == 403
+        response = client.post(f"{url}/online", json=options)
+        assert response.status_code == 202
+        assert response.json()["phase"] == "checking"
+        assert options["password"] not in response.text
+        assert requests == [("configure-uplink", options)]
+        assert commands[-1] == ("systemctl", "--no-ask-password", "start", "picarousel-update-online.service")
+        files[UPDATE_STATUS] = json.dumps({"phase": "downloading"})
+        active = "active"
+        assert client.get(url).json()["phase"] == "downloading"
+        assert client.post(f"{url}/online").status_code == 409
+        assert client.post(url, content=b"test", headers={"Content-Type": "application/octet-stream"}).status_code == 409
+        active = "failed"
+        assert client.get(url).json()["error"] == "interrupted"
+
+
 def test_linux_dashboard_metrics_are_measured_without_external_services(tmp_path, monkeypatch):
     data = {
         "/proc/stat": "cpu  20 0 10 70 0 0 0 0",

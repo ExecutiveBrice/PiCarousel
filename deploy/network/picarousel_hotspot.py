@@ -22,6 +22,7 @@ NMCLI = "/usr/bin/nmcli"
 SYSTEMD_RUN = "/usr/bin/systemd-run"
 TRIAL_SECONDS = 180
 APPLY_DELAY = 3
+UPLINK_SECONDS = 720
 
 
 class HotspotError(Exception):
@@ -81,10 +82,33 @@ def credentials(ssid: object, password: object) -> tuple[str, str]:
     return ssid, password
 
 
-def keyfile(config: dict) -> str:
+def keyfile(config: dict, *, uplink: bool = False) -> str:
     ssid = ";".join(str(byte) for byte in config["ssid"].encode()) + ";"
     # Échappement GKeyFile. La clé Wi-Fi ne passe jamais dans les arguments d’un processus.
     password = config["password"].replace("\\", "\\\\").replace(" ", "\\s")
+    if uplink:
+        return f"""[connection]
+id=PiCarousel-internet
+uuid={config['uuid']}
+type=wifi
+interface-name={config['interface']}
+autoconnect=false
+
+[wifi]
+mode=infrastructure
+ssid={ssid}
+
+[wifi-security]
+key-mgmt=wpa-psk
+psk={password}
+psk-flags=0
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+"""
     # pmf=1 désactive le mode de transition WPA3 de wpa_supplicant.
     return f"""[connection]
 id={PROFILE}
@@ -132,6 +156,48 @@ class Hotspot:
         self.active = state / "active.json"
         self.trial = state / "trial.json"
         self.outcome = state / "outcome.json"
+        self.uplink_credentials = state / "internet.json"
+        self.uplink = state / "internet-session.json"
+        self.uplink_profile = profile.with_name("picarousel-internet.nmconnection")
+
+    def configure_uplink(self, ssid: object, password: object) -> dict:
+        name, secret = credentials(ssid, password)
+        if load(self.uplink):
+            raise HotspotError("Une connexion Internet temporaire est déjà active.")
+        if not load(self.active):
+            raise HotspotError("Le point d’accès doit d’abord être installé sur le Raspberry Pi.")
+        self.record(self.uplink_credentials, {"ssid": name, "password": secret})
+        return {}
+
+    def start_uplink(self) -> None:
+        saved = load(self.uplink_credentials)
+        confirmed = load(self.active)
+        if not saved or not confirmed:
+            raise HotspotError("Configurez le Wi-Fi Internet dans les paramètres de mise à jour.")
+        if load(self.trial) or load(self.uplink):
+            raise HotspotError("Une opération Wi-Fi est déjà en cours.")
+        if self.uplink_profile.exists():
+            raise HotspotError("Le fichier NetworkManager réservé à la mise à jour existe déjà.")
+        config = {**saved, "uuid": str(uuid4()), "interface": confirmed["interface"]}
+        self.record(self.uplink, {"uuid": config["uuid"], "monotonic_deadline": time.monotonic() + UPLINK_SECONDS})
+        atomic_write(self.uplink_profile, keyfile(config, uplink=True))
+        run(NMCLI, "connection", "load", str(self.uplink_profile))
+        run(NMCLI, "--wait", "35", "connection", "up", "uuid", config["uuid"],
+            "ifname", config["interface"], timeout=40)
+
+    def stop_uplink(self) -> None:
+        session = load(self.uplink)
+        if not session:
+            return
+        self.record(self.uplink, {**session, "monotonic_deadline": 0})
+        identifier = str(UUID(session["uuid"]))
+        if identifier in run(NMCLI, "-g", "UUID", "connection", "show").splitlines():
+            run(NMCLI, "connection", "delete", "uuid", identifier)
+        self.uplink_profile.unlink(missing_ok=True)
+        sync_directory(self.uplink_profile.parent)
+        self.reconcile(load(self.active))
+        self.uplink.unlink()
+        sync_directory(self.state)
 
     def record(self, path: Path, value: dict) -> None:
         atomic_write(path, json.dumps(value, ensure_ascii=False))
@@ -264,6 +330,11 @@ class Hotspot:
         self.activate(existing)
 
     def ensure(self) -> None:
+        uplink = load(self.uplink)
+        if uplink:
+            if trial_expired(uplink):
+                self.stop_uplink()
+            return
         trial = load(self.trial)
         if trial:
             # Une installation ou un reset interrompu n’a ni identifiant ni minuterie.
@@ -295,6 +366,8 @@ class Hotspot:
             EXECUTABLE, operation, token)
 
     def configure(self, ssid: object, password: object) -> dict:
+        if load(self.uplink):
+            raise HotspotError("Une connexion Internet temporaire est déjà active.")
         if load(self.trial):
             raise HotspotError("Une modification Wi-Fi attend déjà sa confirmation.")
         before = load(self.active)
@@ -335,6 +408,7 @@ class Hotspot:
             self.restore(trial)
 
     def recover(self) -> None:
+        self.stop_uplink()
         trial = load(self.trial)
         if trial:
             self.restore(trial)
@@ -391,6 +465,8 @@ class Hotspot:
             return self.configure(request["ssid"], request["password"])
         if operation == "confirm" and request.keys() == {"operation", "trial_id"}:
             return self.confirm(request["trial_id"])
+        if operation == "configure-uplink" and request.keys() == {"operation", "ssid", "password"}:
+            return self.configure_uplink(request["ssid"], request["password"])
         if operation == "set-clock" and request.keys() == {"operation", "epoch"}:
             epoch = request["epoch"]
             if type(epoch) is not int or not 1704067200 <= epoch < 4102444800:
@@ -422,6 +498,10 @@ def main(argv: list[str]) -> int:
                 hotspot.recover()
             elif argv == ["ensure"]:
                 hotspot.ensure()
+            elif argv == ["uplink-start"]:
+                hotspot.start_uplink()
+            elif argv == ["uplink-stop"]:
+                hotspot.stop_uplink()
             elif argv == ["repair"]:
                 hotspot.repair()
             elif argv == ["uninstall"]:

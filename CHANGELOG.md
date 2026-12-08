@@ -1,5 +1,9 @@
 # Journal des versions
 
+## 1.1.4
+
+- Mise à jour depuis GitHub dans les paramètres, avec Wi-Fi Internet temporaire, vérification du paquet signé et rétablissement du hotspot avant l’installation.
+
 ## 1.0.0 · Candidat à la première release
 
 ### Fonctionnalités

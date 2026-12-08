@@ -30,6 +30,8 @@
 - [x] Valeurs d’affichage par défaut et réglages système sur Pi configuré.
 - [x] Transfert d'un paquet signé depuis le téléphone, installation hors ligne et redémarrage depuis les paramètres.
 - [x] Pictogramme de mise à jour à l’ouverture quand le Raspberry Pi détecte une version stable plus récente sur GitHub.
+- [x] Téléchargement et installation d’une release signée depuis les paramètres avec bascule Wi-Fi temporaire et retour au hotspot.
+- [ ] Recette de la mise à jour GitHub sur Raspberry Pi avec un paquet publié et essais de reconnexion sur téléphone.
 - [ ] Recette de l’administration dans les navigateurs mobiles du parc et validation du changement de hotspot sur Raspberry Pi.
 
 ## Réseau autonome
